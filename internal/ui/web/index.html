@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>到齐</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%237a86e0' d='M3 3h7v7H3z'/%3E%3Cpath fill='%23b98be0' d='M12.5 3h7v7h-7z'/%3E%3Cpath fill='%23ef9bb4' d='M22 3h7v7h-7z'/%3E%3Cpath fill='%23f5c07e' d='M3 12.5h7v7H3z'/%3E%3Cpath fill='%2389c9ee' d='M12.5 12.5h7v7h-7z'/%3E%3Cpath fill='%2372b8ee' d='M22 12.5h7v7h-7z'/%3E%3Cpath fill='%23f2b866' d='M3 22h7v7H3z'/%3E%3Cpath fill='%23f08f62' d='M12.5 22h7v7h-7z'/%3E%3Cpath d='M23 23h5v5h-5z' fill='none' stroke='%237c8aa5' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+/* The colours come from the sky: the script works out --now, the sky at this
+   hour, and gives every photo the sky it was taken under. */
+:root{
+  color-scheme:light dark;
+  --ground:#f4f6fb;--ink:#1a2033;--soft:#56607a;--line:#d9deea;--cloud:#6d7894;--bad:#c93a2c;
+  --shell:#fff;--rim:#aab3c9;--now:#8fc4ec;--now-deep:#2f6fa8;--on-now:#10131f;
+  --text:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;
+  --board:"Bahnschrift","DIN Alternate","Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;
+  --out:cubic-bezier(.16,1,.3,1);
+  --edge:clamp(20px,4.5vw,44px);
+}
+@media (prefers-color-scheme:dark){:root{
+  --ground:#10131f;--ink:#eef1f8;--soft:#a5aec6;--line:#262c40;--cloud:#8d98b6;--bad:#ff7d68;
+  --shell:#1a2033;--rim:#4a546f;--now-deep:var(--now);
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.6 var(--text);font-variant-numeric:tabular-nums;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;isolation:isolate}
+::selection{background:var(--now);color:var(--on-now)}
+:focus-visible{outline:2px solid var(--now-deep);outline-offset:3px;border-radius:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#air{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+.glow{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:0;transition:opacity 2.4s linear;background:radial-gradient(75% 85% at 92% 0%,var(--c),transparent 70%)}
+.glow.on{opacity:.2}
+@media (prefers-color-scheme:light){.glow.on{opacity:.34}}
+
+.top,.say,.wall,.day,.foot{padding-inline:var(--edge)}
+.top{display:flex;align-items:center;gap:16px;padding-top:14px;min-height:42px;color:var(--soft);font-size:13px}
+.top strong{color:var(--ink);font:600 15px/1 var(--board);letter-spacing:.02em}
+.top .badge{color:var(--ink);border:1px solid var(--cloud);border-radius:3px;padding:1px 8px}
+.top .space{flex:1}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button.link{text-decoration:underline;text-decoration-color:var(--cloud);text-underline-offset:4px;transition:color .15s,text-decoration-color .15s}
+button.link:hover{color:var(--ink);text-decoration-color:currentColor}
+.heart{width:12px;height:12px;vertical-align:-1.5px;margin:0 5px 0 3px;overflow:visible}
+.heart path{fill:var(--heart,#e8607d);transform-origin:50% 60%;transition:transform .35s var(--out)}
+button:hover>.heart path{transform:scale(1.18)}
+
+.say{position:relative;padding-top:18px;padding-bottom:16px;min-height:136px}
+.say>div{max-width:min(720px,calc(100% - 96px))}
+h1{margin:0;font:600 36px/1.25 var(--board);letter-spacing:-.005em;text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.d{display:inline-block;text-align:center;height:1.25em;overflow:hidden;vertical-align:bottom}
+.d span{display:block;white-space:pre;transform:translateY(calc(var(--n)*-10%));transition:transform .55s var(--out)}
+.sub{margin:6px 0 0;color:var(--soft);min-height:1.6em;max-width:47em;text-wrap:pretty;white-space:pre-line}
+.warn{color:var(--bad)}
+#notes{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px;max-width:74ch}
+#notes:empty{display:none}
+#notes li{padding-left:22px;position:relative;font-size:14px;line-height:1.55}
+#notes li.plain{padding-left:0}
+#notes li i{position:absolute;left:0;top:.4em}
+#notes .more{display:flex;flex-wrap:wrap;gap:6px 8px}
+.more button{border:1px solid var(--line);border-radius:4px;padding:2px 10px;font-size:13px;color:var(--soft);background:color-mix(in srgb,var(--cloud) 10%,transparent);transition:color .15s,border-color .15s}
+.more button:hover,.more button[aria-expanded=true]{color:var(--ink);border-color:var(--cloud)}
+.more p{margin:0;flex-basis:100%;max-width:74ch}
+#last{margin:12px 0 4px;max-width:620px;font-size:14px}
+#last .line{display:flex;justify-content:space-between;gap:16px;font-variant-numeric:tabular-nums}
+#last b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#last span{color:var(--soft);white-space:nowrap}
+#last p{margin:7px 0 0;color:var(--soft);font-size:13px} #last p:empty{display:none}
+.bar{--got:0;--back:0;position:relative;height:12px;margin-top:6px;background:color-mix(in srgb,var(--cloud) 26%,var(--ground));-webkit-mask:linear-gradient(90deg,#000 10px,transparent 10px) 0 0/12px;mask:linear-gradient(90deg,#000 10px,transparent 10px) 0 0/12px}
+.bar i{position:absolute;inset:0;background:var(--sky);clip-path:inset(0 calc(100% - var(--got)*100%) 0 0);transition:clip-path .6s linear}
+.bar::after{content:"";position:absolute;inset:0;background:var(--ink);opacity:0;clip-path:inset(0 calc(100% - var(--back)*100%) 0 calc(var(--back)*100% - 36px));transition:clip-path .4s linear}
+.bar.check::after{opacity:.85}
+#aside{margin:6px 0 0;color:var(--soft);font-size:14px;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center}
+#aside:empty{display:none}
+.bell{display:inline-flex;align-items:center;gap:8px;color:var(--ink)}
+.bell::before{content:"";width:28px;height:16px;border-radius:9px;background:radial-gradient(circle at 8px 50%,var(--ground) 5px,transparent 5.6px) no-repeat,var(--cloud);transition:background-position .22s var(--out),background-color .22s}
+.bell[aria-checked=true]::before{background-color:var(--now-deep);background-position:12px 0,0 0}
+.bell:hover{text-decoration:underline;text-decoration-color:var(--cloud);text-underline-offset:4px}
+
+/* The phone: big while it is being connected, then it moves to its corner. */
+#phone{position:absolute;z-index:3;top:46px;right:calc(var(--edge) + 2px);width:54px;pointer-events:none}
+#phone svg{display:block;width:100%;overflow:visible}
+[data-stage=meet] #phone svg{filter:drop-shadow(0 26px 34px rgb(4 6 14/.42))}
+#call{position:absolute;z-index:3;top:92px;right:calc(var(--edge) + 72px);max-width:230px;text-align:right;font-size:13px;line-height:1.45;color:var(--soft);pointer-events:none}
+#call b{display:block;color:var(--ink);font-weight:600}
+.edge{fill:var(--shell);stroke:var(--rim);stroke-width:3}
+.glass{fill:#0a0d17} .sheen{fill:url(#sheen)} .sheen stop,#sheen stop{stop-color:var(--screen,#33507a);transition:stop-color .7s}
+.isle{fill:#000}
+.clock{fill:#fff;font:600 30px var(--board);text-anchor:middle;opacity:.9;transition:opacity .4s}
+.eyes{transition:transform .28s var(--out)}
+.eye{fill:#fff;transform-box:fill-box;transform-origin:50% 50%;transition:transform .16s ease-out,opacity .2s}
+.smile,.arc{fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;transition:opacity .25s}
+.arc,.oh,.lock,.ask,.pin{opacity:0;transition:opacity .3s}
+.oh{fill:none;stroke:#fff;stroke-width:4.5;stroke-linecap:round}
+.wire{fill:none;stroke:var(--rim);stroke-width:7;stroke-linecap:round}
+.pulse{fill:none;stroke:var(--now);stroke-width:4;stroke-linecap:round;stroke-dasharray:14 200;opacity:0}
+.tip{fill:var(--rim)} .grip{fill:var(--shell);stroke:var(--rim);stroke-width:3}
+#cable{transition:transform .5s var(--out),opacity .4s}
+.lock{fill:none;stroke:#fff;stroke-width:4.5} .lock rect{fill:#fff;stroke:none}
+.pin circle{fill:#fff;opacity:.28}
+.ask rect.card{fill:#f3f5fa} .ask text{font:600 13px var(--text);text-anchor:middle;fill:#1a2033} .ask .yes{fill:#1668d8} .ask .no{fill:#6a748c;font-weight:400}
+.ask path{stroke:#ccd2e0;stroke-width:1.5}
+.ring{fill:none;stroke:#1668d8;stroke-width:3;transform-box:fill-box;transform-origin:center;opacity:0}
+[data-face=sleep] .eye,[data-face=lock] .eye,[data-face=pin] .eye{transform:scaleY(.18) translateY(16px)}
+[data-face=sleep] .smile,[data-face=lock] .smile,[data-face=pin] .smile,[data-face=ask] .smile,[data-face=no] .smile,[data-face=worry] .smile,[data-face=calm] .smile{opacity:0}
+[data-face=sleep] .oh.z,[data-face=lock] .lock,[data-face=pin] .lock,[data-face=pin] .pin,[data-face=ask] .ask,[data-face=no] .ask{opacity:1}
+[data-face=worry] .oh.w,[data-face=calm] .oh.c{opacity:1}
+[data-face=happy] .eye{opacity:0} [data-face=happy] .arc{opacity:1}
+[data-face=ask] .eyes,[data-face=no] .eyes{transform:translateY(-34px)}
+[data-face=lock] .clock,[data-face=ask] .clock,[data-face=no] .clock,[data-face=pin] .clock{opacity:0}
+[data-face=pin] .eyes{transform:translateY(26px)}
+[data-blink] .eye{transform:scaleY(.12)}
+[data-wire=off] #cable{transform:translateY(34px)}
+[data-wire=none] #cable,[data-stage=wall] #cable{opacity:0}
+[data-wire=on] .pulse{opacity:1}
+
+/* Connecting: words on the left, the phone standing in a field of days. */
+.field{position:fixed;inset:0;z-index:-1;opacity:0;transition:opacity .8s;pointer-events:none;overflow:hidden;
+  -webkit-mask:linear-gradient(90deg,#000 9px,transparent 9px) 0 0/13px 13px,linear-gradient(#000 9px,transparent 9px) 0 0/13px 13px;mask:linear-gradient(90deg,#000 9px,transparent 9px) 0 0/13px 13px,linear-gradient(#000 9px,transparent 9px) 0 0/13px 13px;-webkit-mask-composite:source-in;mask-composite:intersect}
+.field div{position:absolute;inset:0 auto 0 0;width:400%;background:var(--sky)}
+.field::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--ground) 34%,transparent 88%),linear-gradient(transparent 55%,var(--ground))}
+[data-stage=meet]{grid-template-rows:auto minmax(0,1fr) auto auto minmax(0,.9fr)}
+[data-stage=meet] .say{grid-row:3} [data-stage=meet] .foot{grid-row:4}
+[data-stage=meet] .field{opacity:.3}
+[data-stage=meet] .wall,[data-stage=meet] .day{display:none}
+[data-stage=meet] .say{padding-bottom:22px}
+[data-stage=meet] .say>div{max-width:min(500px,56%)}
+[data-stage=meet] h1{font-size:40px}
+[data-stage=meet] .sub{margin-top:12px;font-size:16px}
+[data-stage=meet] #notes{margin-top:18px;color:var(--soft)}
+[data-stage=meet] .foot{border:0;padding-block:4px}
+[data-stage=meet] .acts{margin:0}
+[data-stage=meet] #phone{top:50%;right:15%;width:clamp(130px,19vw,186px);translate:0 -46%}
+[data-stage=meet] #call{display:none}
+
+/* The wall */
+.wall{position:relative;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--cloud) transparent}
+.wall canvas{display:block;width:100%;touch-action:none}
+#years{position:absolute;inset:0 var(--edge) auto;margin:0;padding:0;list-style:none;pointer-events:none;font:500 13px/15px var(--board)}
+#years li{position:absolute;left:0;right:0;display:flex;justify-content:space-between;color:var(--soft);transition:opacity .5s}
+#years b{font-weight:500;color:var(--ink)}
+#years li.full span{color:var(--ink)}
+#years li.full span::after{content:"";display:inline-block;width:9px;height:5px;margin:0 0 3px 7px;border:solid var(--now-deep);border-width:0 0 1.8px 1.8px;transform:rotate(-45deg)}
+#years li.cheer b{animation:cheer 1.6s var(--out)}
+@keyframes cheer{0%{color:var(--ink)}18%{color:var(--now-deep);transform:scale(1.28)}100%{color:var(--ink)}}
+#years b{transform-origin:0 50%}
+
+/* One day of your life, hour by hour */
+.day{display:grid;grid-template-columns:52px minmax(200px,300px) minmax(0,1fr);gap:0 0;align-items:end;padding-top:12px;padding-bottom:12px}
+#play{width:30px;height:30px;border-radius:50%;border:1px solid var(--cloud);display:grid;place-items:center;margin-bottom:15px;transition:border-color .15s,background-color .15s}
+#play:hover{border-color:var(--ink);background:color-mix(in srgb,var(--now) 18%,transparent)}
+#play svg{width:10px;height:12px;fill:currentColor;margin-left:2px}
+#hours{position:relative;cursor:crosshair;touch-action:none;padding-bottom:17px}
+#bars{display:flex;align-items:flex-end;gap:2px;height:32px}
+#bars i{flex:1;height:100%;background:var(--c);transform:scaleY(var(--h));transform-origin:0 100%;transition:transform .9s var(--out),opacity .2s;border-radius:0}
+#hours[data-at] #bars i{opacity:.35} #hours[data-at] #bars i.at{opacity:1}
+#hands{position:absolute;inset:-3px 0 14px;pointer-events:none;opacity:0;transition:opacity .3s}
+#hands::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}
+.ticks{position:absolute;inset:auto 0 0;height:15px;font:500 11px/15px var(--board);color:var(--soft)}
+.ticks span{position:absolute;white-space:nowrap;transform:translateX(-50%)} .ticks span:first-child{transform:none} .ticks span:last-child{transform:translateX(-100%)}
+.told{padding-left:28px;min-width:0;align-self:center}
+#key{display:flex;flex-wrap:wrap;gap:2px 18px;color:var(--soft);font-size:13px}
+#key span{display:inline-flex;align-items:center;gap:7px}
+i.m{display:inline-block;width:11px;height:11px;flex:none}
+i.a{background:var(--sky)} i.w{background:color-mix(in srgb,var(--cloud) 34%,var(--ground))} i.o{border:1.5px solid var(--cloud)}
+i.r{border:1.5px solid var(--cloud);background:linear-gradient(to top,var(--now-deep) 50%,transparent 50%)}
+i.x{background:linear-gradient(45deg,transparent 40%,var(--bad) 40% 60%,transparent 60%),linear-gradient(-45deg,transparent 40%,var(--bad) 40% 60%,transparent 60%)}
+#tale{display:block;text-align:left;font-size:14px;line-height:1.5;margin-top:3px;text-wrap:pretty}
+#tale::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 2px 9px;border:solid var(--cloud);border-width:1.6px 1.6px 0 0;transform:rotate(45deg);transition:transform .2s var(--out),border-color .2s}
+#tale:hover::after{transform:translateX(3px) rotate(45deg);border-color:var(--ink)}
+
+.foot{border-top:1px solid var(--line);padding-block:13px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px}
+.where{flex:1 1 260px;min-width:0;font-size:13px;color:var(--soft)}
+.where:empty{display:none}
+.where p{margin:0;overflow-wrap:anywhere}
+.where .path{color:var(--ink)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.acts button{border:1px solid var(--cloud);border-radius:6px;padding:7px 16px;min-height:38px;transition:border-color .15s,background-color .15s,transform .15s var(--out),box-shadow .2s}
+.acts button:hover{border-color:var(--ink);background:color-mix(in srgb,var(--now) 14%,transparent)}
+.acts button:active{transform:scale(.975)}
+.acts button.main{background:var(--now);border-color:transparent;color:var(--on-now);font-weight:600;padding-inline:26px}
+.acts button.main:hover{background:color-mix(in srgb,var(--now) 86%,#fff);box-shadow:0 6px 18px -8px var(--now)}
+#sub:empty{display:none}
+
+#loupe{position:fixed;z-index:6;left:0;top:0;pointer-events:none;opacity:0;transition:opacity .15s;display:flex;align-items:center;gap:10px}
+#loupe.on{opacity:1}
+#loupe canvas{width:108px;height:108px;border-radius:50%;border:2px solid var(--ink);background:var(--ground);box-shadow:0 10px 26px -8px rgb(0 0 0/.55)}
+#loupe.near canvas{display:none}
+#loupe p{margin:0;padding:6px 11px;background:var(--ink);color:var(--ground);border-radius:5px;font-size:13px;line-height:1.45;white-space:nowrap;box-shadow:0 10px 26px -10px rgb(0 0 0/.5)}
+#loupe p b{display:block;font-weight:600}
+#loupe.flip{flex-direction:row-reverse}
+
+@media (prefers-reduced-motion:no-preference){
+  [data-stage=meet] .field div{animation:drift 150s steps(1500) infinite}
+  [data-stage=meet] #stand{animation:breathe 5s ease-in-out infinite}
+  [data-stage=meet] [data-wire=off] #cable{animation:reach 3.2s cubic-bezier(.6,0,.2,1) infinite}
+  [data-stage=meet] [data-wire=on] .pulse{animation:run 1.5s linear infinite}
+  [data-face=sleep] .oh.z{animation:doze 5s ease-in-out infinite}
+  [data-face=ask] .ring{animation:tap 1.8s var(--out) infinite}
+  [data-face=pin] .pin circle{animation:pin 2.8s steps(1) infinite;animation-delay:calc(var(--i)*.28s)}
+  [data-face=worry] .eyes{animation:look 2.6s ease-in-out infinite}
+  [data-face=scan] .eyes{animation:look 1.1s ease-in-out infinite}
+  .hop{animation:hop .9s var(--out) 2}
+}
+@keyframes drift{to{transform:translateX(-75%)}}
+@keyframes breathe{50%{transform:translateY(-5px)}}
+@keyframes reach{0%,12%{transform:translateY(44px)}46%,66%{transform:translateY(8px)}100%{transform:translateY(44px)}}
+@keyframes run{from{stroke-dashoffset:-150}to{stroke-dashoffset:14}}
+@keyframes doze{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes tap{0%{opacity:0;transform:scale(.6)}25%{opacity:.9}100%{opacity:0;transform:scale(1.35)}}
+@keyframes pin{0%{opacity:.28}35%,100%{opacity:1}}
+@keyframes look{0%,100%{transform:translateX(-7px)}50%{transform:translateX(7px)}}
+@keyframes hop{0%,100%{transform:none}35%{transform:translateY(-16px)}}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important}.glow{transition-duration:1s!important}#loupe{transition:none}}
+@media (max-width:700px){.day{grid-template-columns:44px minmax(0,1fr)}.told{grid-column:1/-1;padding:8px 0 0}#call{display:none}h1{font-size:29px}[data-stage=meet] h1{font-size:31px}[data-stage=meet] #phone{right:6%}}
+@media (max-height:640px){#play,#hours{display:none}.day{grid-template-columns:1fr;padding-block:8px}.told{grid-column:1;padding:0}.say{min-height:112px;padding-top:8px;padding-bottom:10px}}
+</style>
+</head>
+<body data-stage="meet">
+<div class="glow"></div><div class="glow"></div>
+<div class="field" aria-hidden="true"><div></div></div>
+<header class="top"><strong id="name"></strong><span class="badge" id="badge" hidden></span><button class="link" id="leave" hidden></button><span class="space"></span><button class="link" id="support" hidden></button><button class="link" id="log"></button><button class="link" id="lang"></button></header>
+<section class="say"><div><h1><span id="head"></span></h1><p class="sub" id="sub"></p><div id="last" hidden><div class="line"><b></b><span></span></div><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><p></p></div><p id="aside"></p><ul id="notes"></ul></div></section>
+<div id="call" aria-hidden="true"></div>
+<div id="phone" data-face="sleep" data-wire="off" aria-hidden="true"><div id="stand"><svg viewBox="0 0 160 330">
+  <g id="cable"><path class="wire" d="M80 372C80 430 118 446 214 446S330 470 420 468"/><path class="pulse" d="M80 372C80 430 118 446 214 446S330 470 420 468"/><rect class="tip" x="70" y="322" width="20" height="16" rx="4"/><rect class="grip" x="64" y="336" width="32" height="38" rx="8"/></g>
+  <rect class="edge" x="4" y="4" width="152" height="322" rx="31"/><defs><linearGradient id="sheen" x1="0" y1="0" x2=".25" y2="1"><stop offset="0"/><stop offset=".55" stop-opacity=".62"/><stop offset="1" stop-opacity=".2"/></linearGradient></defs><rect class="glass" x="11" y="11" width="138" height="308" rx="25"/><rect class="sheen" x="11" y="11" width="138" height="308" rx="25"/><rect class="isle" x="59" y="21" width="42" height="12" rx="6"/>
+  <text class="clock" x="80" y="84"></text>
+  <g class="lock"><path d="M72 62v-8a8 8 0 0 1 16 0v8"/><rect x="66" y="62" width="28" height="21" rx="5"/></g>
+  <g class="pin"><circle cx="35" cy="112" r="6" style="--i:0"/><circle cx="53" cy="112" r="6" style="--i:1"/><circle cx="71" cy="112" r="6" style="--i:2"/><circle cx="89" cy="112" r="6" style="--i:3"/><circle cx="107" cy="112" r="6" style="--i:4"/><circle cx="125" cy="112" r="6" style="--i:5"/></g>
+  <g class="eyes"><rect class="eye" x="45" y="140" width="22" height="22" rx="3"/><rect class="eye" x="93" y="140" width="22" height="22" rx="3"/><path class="arc" d="M44 158q12-19 24 0M92 158q12-19 24 0"/><path class="smile" d="M71 178q9 8 18 0"/><path class="oh w" d="M72 184q8-8 16 0"/><path class="oh c" d="M73 181h14"/></g>
+  <path class="oh z" d="M104 122h11l-11 12h11M122 100h8l-8 9h8"/>
+  <g class="ask"><rect class="card" x="22" y="142" width="116" height="104" rx="13"/><text id="ask" x="80" y="171"></text><path d="M22 188h116M22 217h116"/><text id="yes" class="yes" x="80" y="207"></text><text id="no" class="no" x="80" y="236"></text><rect class="ring" x="40" y="190" width="80" height="25" rx="12"/></g>
+</svg></div></div>
+<main class="wall" id="wall"><canvas id="sheet"></canvas><ul id="years"></ul></main>
+<section class="day" id="day"><button id="play"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></button>
+  <div id="hours" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="23" aria-valuenow="12"><div id="bars"></div><div id="hands"></div><div class="ticks" aria-hidden="true"></div></div>
+  <div class="told"><div id="key"></div><button id="tale"></button></div></section>
+<footer class="foot" id="foot"><div class="where" id="where"></div><div class="acts" id="acts"></div></footer>
+<div id="loupe" aria-hidden="true"><canvas></canvas><p></p></div>
+<canvas id="air" aria-hidden="true"></canvas>
+<div class="sr" id="live" role="status"></div>
+<script>
+"use strict";
+const T={
+zh:{
+  name:"到齐",lang:"English",log:"运行记录",demo:"演示，不是你的手机",leave:"退出演示",tryDemo:"没带手机，先看演示",
+  driver:"电脑上还缺​苹果的 USB 组件",driverSub:"到 Microsoft Store 装「Apple 设备」，装好后打开一次，这里会自动往下走。",driverNote:["已经装过的话，打开一次「Apple 设备」或 iTunes 就行。"],store:"去装「Apple 设备」",
+  plug:"把 iPhone 用数据线​插到电脑上",plugSub:"插上以后这里会自动往下走。",plugNote:["没反应的话，换一根线试试：有些线只能充电。","也可以打开「Apple 设备」，看它认不认得到这台手机。"],
+  locked:"解锁手机",lockedSub:"输入手机密码，停在主屏幕就行。",
+  trust:"在手机上点「信任」",trustSub:"手机会问要不要信任此电脑，点「信任」，再输入手机密码。",
+  denied:"手机上选了「不信任」",deniedSub:"把线拔下来再插一次，这次点「信任」。",
+  safe:"放心，它只会看照片、抄一份过来。手机里的东西不会改，也不会删。",ask:"要信任此电脑吗？",yes:"信任",no:"不信任",
+  reading:"正在点数",readingSub:n=>n?`已经看过 ${n} 个文件`:"先读手机自己的相册记录",
+  ready:n=>`相册里有 ${n} 张`,readySub:(v,s)=>(v?`其中 ${v} 段是视频，`:"")+`一共 ${s}。`,
+  resume:(a,l)=>`到了 ${a} 张，还差 ${l} 张`,resumeSub:s=>`还要拷 ${s}，已经到的不会再拷一遍。`,
+  changed:n=>`${n} 个文件和当初拷过来的不一样了`,changedSub:"原来的文件没动。再导一次，会把好的那份重新拷过来，放在旁边。",
+  copying:(a,l)=>`到了 ${a} 张，还有 ${l} 张`,nearly:a=>`到了 ${a} 张，正在收尾`,
+  tail:(all,a,n,big)=>`${all?"照片都到了":`到了 ${a} 张`}，还有最后 ${n} 个${big?"大":""}文件`,tailSub:(r,s,t)=>`正在拷，还剩 ${r}${s?`，每秒 ${s}，${t}`:""}`,tailCheck:"都拷过来了，正在从硬盘读回来核对一遍。",
+  big:(n,p,c)=>c?`。这会儿在核对一个 ${n} 的大文件，${p}%`:`。这会儿在拷一个 ${n} 的大文件，${p}%`,loose:"手机里有这个文件，但相册没登记它，所以在手机相册里看不到。它也会一起拷过来。",verify:p=>`核对到 ${p}%`,of:(a,b)=>`${a} / ${b}`,speed:(s,t)=>`每秒 ${s}，${t}`,starting:"开始拷了",
+  secs:"不到 1 分钟",mins:n=>`大约还要 ${n} 分钟`,hours:(h,m)=>`大约还要 ${h} 小时 ${m} 分钟`,
+  away:"可以去忙别的，窗口开着、线别拔就行。",late:"夜深了，去睡吧。窗口开着、线别拔，它会自己接着拷。",bell:"拷完响一声",
+  unplugged:"手机断开了，插回去会接着拷",pLocked:"手机锁上了，解锁后会接着拷",pTrust:"手机在等你点「信任」",kept:"别急，已经到的都在电脑里了。",
+  checking:"正在重新核对电脑上的文件",checkingSub:(a,b)=>`${a} / ${b}`,checked:["又核对了一遍","都对得上"],
+  all:n=>`${n} 张，全部到齐`,allSub:"每个文件写到硬盘后都读回来核对过。",span:(a,b)=>`从 ${a}的第一张，到 ${b}的最近一张，一张都没少。`,
+  allNote:["想从手机上删照片，先把这个文件夹再备份一份。","开着「iCloud 照片」时，在手机上删掉的照片，iCloud 里也会一起删掉。"],
+  part:(a,l)=>`到了 ${a} 张，还差 ${l} 张`,partSub:"到了的都核对过。差的这些都有下落，原因在下面。",
+  only:n=>`手机里存着的 ${n} 张都到了`,onlySub:"但没读到相册记录，不能确定 iCloud 里还有没有漏的。",unknown:"没读到手机的相册记录，只能数手机里存着的文件。",
+  allBut:n=>`相册里的 ${n} 张都到了，还有别的文件没拷成`,
+  empty:"相册里没有照片",
+  cloud:n=>`${n} 张只在 iCloud 里，手机上没有。手机「设置」里点自己的名字，进「iCloud」的「照片」，选「下载并保留原片」，等它下完再重新点数。`,
+  reduced:n=>`${n} 张手机里只有缩小版，原图在 iCloud。缩小版会拷过来，想要原图也是选「下载并保留原片」。`,
+  failed:n=>`${n} 张没拷成。可以再试一次，具体是哪几张写在清单里。`,extras:n=>`另有 ${n} 个相册没登记的文件没拷成。`,
+  odd:(h,b)=>[h&&`「已隐藏」相册里的 ${h} 张`,b&&`连拍里没挑中的 ${b} 张`].filter(Boolean).join("和")+"也会一起拷。手机上显示的张数不含它们，所以会比这里少。",
+  shared:n=>`共享相册里还有 ${n} 张，不算在内。`,
+  short:{sent:n=>`${n} 张在「信息」里，没拷`,shared:n=>`共享相册 ${n} 张，不算在内`,odd:()=>"为什么比手机上显示的多",del:()=>"删手机照片前，先看这里"},allHere:["一张不少","都到啦！"],
+  sent:n=>`另有 ${n} 张是别人在「信息」里发来的，还没存进你的相册，这里拷不到。想留的话，在手机的「照片」里打开它，存下来，再重新点数。`,
+  space:(a,b)=>`放不下：要拷 ${a}，这个盘只剩 ${b}。换个文件夹，或者先腾点地方。`,disk:"写不进这个文件夹。看看硬盘是不是拔掉了，或者换个文件夹。",
+  to:"存到",free:s=>`这个盘还剩 ${s}`,one:"这个文件夹在 OneDrive 里，照片会跟着传上去，占 OneDrive 的空间。",
+  start:"开始导出",go:"接着导出",stop:"停下",again:"再试一次",look:"重新点数",folder:"打开文件夹",report:"看清单",check:"重新核对",choose:"换个文件夹",pick:"照片存到哪里",
+  k:{a:"到了",w:"还没到",o:"只在 iCloud",r:"只有缩小版",x:"没拷成"},per:n=>`一格是 ${n} 张`,gone:"程序已经关了",goneSub:"要接着用，重新打开它就行。",
+  date:(y,m,d)=>`${y} 年 ${m} 月 ${d} 日`,noDate:"没有日期",
+  part24:h=>h<5?"凌晨":h<7?"清晨":h<11?"上午":h<13?"中午":h<17?"下午":h<19?"傍晚":h<23?"晚上":"深夜",
+  hour(h){return `${this.part24(h)} ${h%12||12} 点`},here:"到！",video:"视频",heart:"点过红心",
+  yearDone:(y,n)=>[`${y} 年的 ${n} 张`,"到齐"],
+  hourTale:(h,n)=>n?`${h}多，有 ${n} 张。`:`${h}多，一张也没有。`,sky:"每一格的颜色，是拍下它那会儿的天色。",
+  play:"从零点到深夜，走一遍",hours:"一天里的每个钟头各有多少张",next:"换一条",
+  first:(d,y)=>`最早的一张，留在 ${d}${y?`，离今天 ${y} 年多`:""}。`,
+  busiest:(d,n)=>`照片最多的一天是 ${d}，${n} 张。还记得那天吗？`,
+  streak:(d,n)=>`从 ${d}起，你连着 ${n} 天，天天都留了照片。`,
+  days:n=>`一共有 ${n} 天，你留下过至少一张。`,
+  night:n=>`有 ${n} 张留在夜里 11 点到凌晨 5 点之间。那么晚，还没睡。`,
+  love:(n,a)=>`点过红心的有 ${n} 张${a==null?"":a>=n?"，都到了":`，已经到了 ${a} 张`}。`.replace(/，都到了。$/,"，都到了。"),
+  peak:h=>`照片最多的时候，是${h}前后。`,
+  today:l=>`往年的今天也有照片：${l.map(([y,n])=>`${y} 年 ${n} 张`).join("，")}。`,
+  keep:"存张纪念图",poster:(n,y)=>[`${n} 张`,"全部到齐"],posterSky:"一格是一张照片，颜色是拍下它那会儿的天色",posterSkyN:n=>`一格是 ${n} 张照片，颜色是拍下它们那会儿的天色`,posterFile:n=>`到齐 ${n} 张.png`,
+  support:"请作者喝杯咖啡",give:["它是免费的。帮上忙了的话，可以","。"],thanks:"谢谢你。付款页在浏览器里打开了。",
+},
+en:{
+  name:"RollCall",lang:"中文",log:"Log",demo:"Demo, not your phone",leave:"Leave demo",tryDemo:"No phone here, show me a demo",
+  driver:"This PC is missing Apple's USB support",driverSub:"Install Apple Devices from the Microsoft Store and open it once. This window moves on by itself.",driverNote:["Already installed? Open Apple Devices or iTunes once."],store:"Get Apple Devices",
+  plug:"Connect your iPhone with a cable",plugSub:"This window moves on by itself.",plugNote:["Nothing happening? Try another cable. Some only charge.","Or open Apple Devices and see whether it finds the phone."],
+  locked:"Unlock your iPhone",lockedSub:"Enter the passcode and leave it on the home screen.",
+  trust:"Tap Trust on your iPhone",trustSub:"The phone asks whether to trust this computer. Tap Trust and enter the passcode.",
+  denied:"The iPhone was told not to trust this PC",deniedSub:"Unplug it, plug it in again, and tap Trust this time.",
+  safe:"It only looks at your photos and makes a copy. Nothing on the phone is changed or deleted.",ask:"Trust This PC?",yes:"Trust",no:"Don't Trust",
+  reading:"Counting",readingSub:n=>n?`${n} files so far`:"Reading the phone's own album list",
+  ready:n=>`${n} items in the album`,readySub:(v,s)=>(v?`${v} of them videos, `:"")+`${s} in total.`,
+  resume:(a,l)=>`${a} arrived, ${l} to go`,resumeSub:s=>`${s} left. What already arrived is not copied again.`,
+  changed:n=>`${n} files no longer match what was copied`,changedSub:"The files were left as they are. Export again to get a good copy next to them.",
+  copying:(a,l)=>`${a} arrived, ${l} to go`,nearly:a=>`${a} arrived, finishing up`,
+  tail:(all,a,n,big)=>`${all?"Every photo is here":`${a} arrived`}, ${n} last ${big?"big ":""}file${n=="1"?"":"s"} to go`,tailSub:(r,s,t)=>`Copying, ${r} left${s?`, ${s} per second, ${t}`:""}`,tailCheck:"It is all on this PC. Reading it back from the disk to check it.",
+  big:(n,p,c)=>c?`. Checking a ${n} file, ${p}%`:`. Now on a ${n} file, ${p}%`,loose:"This file is on the phone but not in its album, so you will not see it in Photos. It is copied too.",verify:p=>`checked ${p}%`,of:(a,b)=>`${a} of ${b}`,speed:(s,t)=>`${s} per second, ${t}`,starting:"Copying",
+  secs:"less than a minute left",mins:n=>`about ${n} min left`,hours:(h,m)=>`about ${h} h ${m} min left`,
+  away:"Feel free to do something else. Keep this window open and the cable in.",late:"It's late. Go to sleep: with this window open and the cable in, it carries on by itself.",bell:"Ring when done",
+  unplugged:"The phone is disconnected. Plug it back in to go on.",pLocked:"The phone is locked. Unlock it to go on.",pTrust:"The phone is waiting for you to tap Trust.",kept:"No rush. What already arrived is safely on this PC.",
+  checking:"Checking the files on this PC again",checkingSub:(a,b)=>`${a} / ${b}`,checked:["Checked again","Everything matches"],
+  all:n=>`All ${n} are here`,allSub:"Every file was read back from the disk and checked.",span:(a,b)=>`From the first one on ${a} to the latest on ${b}, not one is missing.`,
+  allNote:["Before deleting photos from the phone, make a second backup of this folder.","With iCloud Photos on, deleting a photo on the phone also deletes it from iCloud."],
+  part:(a,l)=>`${a} arrived, ${l} missing`,partSub:"Everything that arrived was checked. Here is why the rest is missing.",
+  only:n=>`All ${n} files stored on the phone are here`,onlySub:"The album list could not be read, so photos that exist only in iCloud cannot be ruled out.",unknown:"The phone's album list could not be read. Only files stored on the phone are counted.",
+  allBut:n=>`All ${n} album items are here, but other files failed`,
+  empty:"The album is empty",
+  cloud:n=>`${n} are only in iCloud, not on the phone. On the phone, open Settings, your name, iCloud, Photos, and choose Download and Keep Originals. Count again when it has finished.`,
+  reduced:n=>`${n} are stored on the phone only as smaller copies. Those get copied. For the originals, choose Download and Keep Originals as well.`,
+  failed:n=>`${n} could not be copied. Try again, or see the list for which ones.`,extras:n=>`${n} files the album does not list could not be copied.`,
+  odd:(h,b)=>["Also copied: "+[h&&`${h} from the Hidden album`,b&&`${b} burst shots you did not pick`].filter(Boolean).join(" and "),"The phone leaves them out of its own count, so its number is lower."].join(". "),
+  shared:n=>`${n} more are in shared albums and not counted.`,
+  short:{sent:n=>`${n} in Messages, not copied`,shared:n=>`${n} in shared albums, not counted`,odd:()=>"Why more than the phone says",del:()=>"Before you delete from the phone"},allHere:["Not one missing","All here!"],
+  sent:n=>`${n} more were sent to you in Messages and never saved to your library. They can't be copied from here. To keep them, open them in Photos on the phone, save them, and count again.`,
+  space:(a,b)=>`Not enough room: ${a} to copy, ${b} free. Choose another folder or free up some space.`,disk:"Can't write to this folder. Check that the drive is connected, or choose another folder.",
+  to:"Saving to",free:s=>`${s} free on this drive`,one:"This folder is in OneDrive, so the photos will be uploaded and use your OneDrive space.",
+  start:"Export",go:"Continue",stop:"Stop",again:"Try again",look:"Count again",folder:"Open folder",report:"See the list",check:"Check again",choose:"Change folder",pick:"Where should the photos go?",
+  k:{a:"Arrived",w:"Not yet",o:"Only in iCloud",r:"Smaller copy only",x:"Failed"},per:n=>`One square is ${n} items`,gone:"The app has closed",goneSub:"Open it again to go on.",
+  date:(y,m,d)=>`${d} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m-1]} ${y}`,noDate:"No date",
+  part24:h=>h<5?"small hours":h<7?"dawn":h<11?"morning":h<13?"midday":h<17?"afternoon":h<19?"dusk":h<23?"evening":"late night",
+  hour:h=>(h%12||12)+(h<12?" am":" pm"),here:"Here!",video:"video",heart:"favorite",
+  yearDone:(y,n)=>[`${n} from ${y}`,"All here"],
+  hourTale:(h,n)=>n?`After ${h}: ${n} of them.`:`After ${h}: none at all.`,sky:"Each square has the colour of the sky when it was taken.",
+  play:"Play one day, midnight to midnight",hours:"How many were taken in each hour of the day",next:"Another one",
+  first:(d,y)=>`The oldest one is from ${d}${y?`, ${y} ${y>1?"years":"year"} ago`:""}.`,
+  busiest:(d,n)=>`The day with the most is ${d}, with ${n}. Do you remember it?`,
+  streak:(d,n)=>`From ${d}, there is a photo on every one of ${n} days in a row.`,
+  days:n=>`On ${n} different days, you kept at least one.`,
+  night:n=>`${n} are from between 11 at night and 5 in the morning. Up that late.`,
+  love:(n,a)=>`${n} are marked as favorites${a==null?"":a>=n?", and all of them are here":`; ${a} have arrived`}.`,
+  peak:h=>`Most of them are from around ${h}.`,
+  today:l=>`This day in other years: ${l.map(([y,n])=>`${n} in ${y}`).join(", ")}.`,
+  keep:"Save a keepsake",poster:n=>[n,"all here"],posterSky:"Each square is a photo, in the colour of the sky when it was taken",posterSkyN:n=>`Each square is ${n} photos, in the colour of the sky when they were taken`,posterFile:n=>`RollCall ${n}.png`,
+  support:"Buy the author a coffee",give:["It is free. If it helped, you can ","."],thanks:"Thank you. The page is open in your browser.",
+}};
+const $=id=>document.getElementById(id),query=location.search,root=document.documentElement,body=document.body;
+let lang;try{lang=localStorage.lang}catch{}
+if(!T[lang])lang=/^zh/i.test(navigator.language)?"zh":"en";
+let s=null,t=T[lang],closed=false,ask=false;
+const num=n=>n.toLocaleString("en-US");
+const size=b=>b>=1e12?(b/2**40).toFixed(1)+" TB":b>=1e9?(b/2**30).toFixed(1)+" GB":Math.max(1,Math.round(b/2**20))+" MB";
+const act=(what,text=lang)=>fetch(`/do/${what}${query}`,{method:"POST",body:text}).catch(()=>{});
+const time=n=>n<60?t.secs:n<3600?t.mins(Math.round(n/60)):t.hours(Math.floor(n/3600),Math.round(n%3600/60));
+const waiting=()=>s.total-s.arrived-s.cloud-s.reduced-s.failed;
+// All photos are here, but something big is still on its way.
+const tail=()=>s.phase=="copying"&&!waiting()&&s.tail>0&&(s.rest>=5e7||!!s.now&&s.now.size>=5e7);
+const part=n=>Math.min(99,Math.floor(100*(n.check?n.back:n.got)/Math.max(1,n.size)));
+const day=d=>{const x=new Date(d*864e5);return t.date(x.getUTCFullYear(),x.getUTCMonth()+1,x.getUTCDate())};
+
+const made=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+const same=(e,key)=>e.dataset.was===key||(e.dataset.was=key,false); // rebuild only what changed, so focus and scrolling stay put
+function put(e,text){if(e.textContent!==text)e.textContent=text}
+const calm=matchMedia("(prefers-reduced-motion:reduce)"),night=matchMedia("(prefers-color-scheme:dark)");
+const still=()=>calm.matches||document.hidden;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const soft=x=>1-(1-x)**4;
+
+// What the window says for each moment: headline, line below, notes, buttons.
+function words(){
+  const left=s.total-s.arrived,b=(what,label,main)=>({what,label,main}),notes=[];
+  const why=()=>{
+    if(!s.known)notes.push(["",t.unknown]);
+    if(s.cloud)notes.push(["o",t.cloud(num(s.cloud))]);
+    if(s.small)notes.push(["r",t.reduced(num(s.small))]);
+    if(s.failed)notes.push(["x",t.failed(num(s.failed))]);
+    if(s.extras)notes.push(["x",t.extras(num(s.extras))]);
+    apart();
+  };
+  const apart=()=>{
+    if(s.sent)notes.push(["",t.sent(num(s.sent)),t.short.sent(num(s.sent))]);
+    if(s.shared)notes.push(["",t.shared(num(s.shared)),t.short.shared(num(s.shared))]);
+  };
+  const plain=l=>l.map(x=>["",x]);
+  switch(s.phase){
+  case"driver":return[t.driver,t.driverSub,plain(t.driverNote),[b("store",t.store,1),b("demo",t.tryDemo)]];
+  case"plug":return[t.plug,t.plugSub,plain([...t.plugNote,t.safe]),[b("demo",t.tryDemo)]];
+  case"locked":case"trust":return[t[s.phase],t[s.phase+"Sub"],plain([t.safe]),[]];
+  case"denied":return[t.denied,t.deniedSub,plain([t.safe]),[]];
+  case"reading":return[t.reading,t.readingSub(s.found&&num(s.found)),[],[]];
+  case"checking":return[t.checking,t.checkingSub(num(s.found),num(s.files+s.changed)),[],[b("stop",t.stop)]];
+  case"copying":{
+    const stuck={unplugged:t.unplugged,locked:t.pLocked,trust:t.pTrust}[s.pause],now=s.now,speed=s.speed?size(s.speed):"";
+    const head=waiting()?t.copying(num(s.arrived),num(waiting())):tail()?t.tail(s.known&&left==0,num(s.arrived),num(s.tail),now&&now.size>=3e8):t.nearly(num(s.arrived));
+    const sub=tail()?(s.rest?t.tailSub(size(s.rest),speed,time(s.left)):t.tailCheck)
+      :waiting()?(speed?t.speed(speed,time(s.left))+(now&&now.size>=5e8?t.big(size(now.size),part(now),now.check):""):t.starting):"";
+    return[head,stuck||sub,[],[b("stop",t.stop)],!!stuck];
+  }
+  }
+  if(!s.total&&!s.todo)return[t.empty,"",(why(),notes),[b("look",t.look,1)]];
+  if(s.phase=="ready"&&s.todo){
+    if(s.changed)return[t.changed(num(s.changed)),t.changedSub,[],[b("copy",t.again,1)]];
+    const error=s.error=="space"?t.space(size(s.need-s.bytes),size(s.free)):s.error=="disk"?t.disk:"";
+    why();
+    if(s.hidden||s.bursts)notes.push(["",t.odd(s.hidden&&num(s.hidden),s.bursts&&num(s.bursts)),t.short.odd()]);
+    if(!s.arrived)return[t.ready(num(s.total)),error||t.readySub(s.videos&&num(s.videos),size(s.need)),notes,[b("copy",t.start,1)],!!error];
+    return[t.resume(num(s.arrived),num(left)),error||t.resumeSub(size(s.need-s.bytes)),notes,[b("folder",t.folder),b("copy",t.go,1)],!!error];
+  }
+  const rest=[b("look",t.look),b("check",t.check)],list=s.report?[b("report",t.report)]:[];
+  if(s.complete){
+    const a=album&&album.id==s.album&&album.days?album:null;
+    const span=a?t.span(day(Math.floor(a.first/1440)),day(Math.floor(a.last/1440)))+"\n":"";
+    return[t.all(num(s.total)),span+t.allSub,(apart(),[...notes,["",t.allNote.join(lang=="zh"?"":" "),t.short.del()]]),[...rest,b("keep",t.keep),b("folder",t.folder,1)]];
+  }
+  why();
+  const buttons=[...rest,...list,b("folder",t.folder,!s.todo),...(s.todo?[b("copy",t.again,1)]:[])];
+  if(left)return[t.part(num(s.arrived),num(left)),t.partSub,notes,buttons];
+  if(s.extras||s.todo)return[t.allBut(num(s.total)),"",notes,buttons];
+  return[t.only(num(s.total)),t.onlySub,notes.slice(1),buttons];
+}
+
+// ---- Colour: the sky through one day, as hour, lightness, chroma, hue (OKLCH).
+const SKY=[[0,.60,.125,284],[4,.62,.12,300],[5.6,.72,.12,350],[7,.82,.105,55],[9,.87,.055,88],[11,.83,.085,222],[13,.79,.115,238],[15.5,.80,.10,232],[17,.85,.115,84],[18.4,.77,.145,50],[19.6,.70,.145,6],[21,.62,.145,322],[22.5,.58,.135,296],[24,.60,.125,284]];
+const SLOTS=96,NODATE=96;
+function sky(h){
+  let i=1;while(SKY[i][0]<h)i++;
+  const[a,b]=[SKY[i-1],SKY[i]],k=(h-a[0])/(b[0]-a[0]),xy=c=>[c[2]*Math.cos(c[3]*Math.PI/180),c[2]*Math.sin(c[3]*Math.PI/180)],p=xy(a),q=xy(b);
+  return[a[1]+(b[1]-a[1])*k,p[0]+(q[0]-p[0])*k,p[1]+(q[1]-p[1])*k];
+}
+function rgb([L,a,b]){
+  const l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3,z=(L-.0894841775*a-1.291485548*b)**3;
+  return[4.0767416621*l-3.3077115913*m+.2309699292*z,-1.2684380046*l+2.6097574011*m-.3413193965*z,-.0041960863*l-.7034186147*m+1.707614701*z]
+    .map(x=>Math.round(255*clamp(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055,0,1)));
+}
+const css=c=>`rgb(${c.join()})`,mix=(a,b,k)=>a.map((x,i)=>Math.round(x+(b[i]-x)*k));
+const day4light=([L,a,b])=>[.55+(L-.58)*.8,a*1.3,b*1.3]; // on a light ground the same sky, deeper
+let ink={};
+function shades(dark){
+  const ground=dark?[16,19,31]:[244,246,251],o={dark,ground:css(ground),lit:[],dim:[],mid:[],flash:[],raw:[],line:dark?"rgb(141,152,182)":"rgb(109,120,148)",faint:css(mix(ground,dark?[141,152,182]:[109,120,148],.42)),bad:dark?"rgb(255,125,104)":"rgb(201,58,44)",ink:dark?"rgb(238,241,248)":"rgb(26,32,51)",soft:dark?"rgb(165,174,198)":"rgb(86,96,122)"};
+  for(let i=0;i<=SLOTS;i++){
+    let c=i==NODATE?[.7,0,-.012]:sky((i+.5)/4);if(!dark)c=day4light(c);c=rgb(c);
+    o.raw.push(c);o.lit.push(css(c));o.dim.push(css(mix(ground,c,dark?.2:.2)));o.mid.push(css(mix(ground,c,.55)));o.flash.push(css(mix(c,dark?[255,255,255]:[26,32,51],dark?.7:.25)));
+  }
+  return o;
+}
+let glowing=0,glowAt=0;
+function glow(slot,force){
+  const now=performance.now();if(!force&&now-glowAt<4500)return;glowAt=now;
+  const g=document.querySelectorAll(".glow");g[glowing].classList.remove("on");glowing^=1;g[glowing].style.setProperty("--c",css(rgb(sky((slot+.5)/4))));g[glowing].classList.add("on");
+}
+const thisHour=()=>{const d=new Date;return d.getHours()+d.getMinutes()/60};
+function dress(){
+  ink=shades(night.matches);
+  const c=sky(thisHour()),st=root.style;
+  st.setProperty("--now",css(rgb([Math.max(c[0],.78),c[1]*.9,c[2]*.9])));
+  if(night.matches)st.removeProperty("--now-deep");else st.setProperty("--now-deep",css(rgb([.52,c[1],c[2]])));
+  st.setProperty("--sky",`linear-gradient(90deg,${Array.from({length:25},(_,i)=>css(rgb(night.matches?sky(Math.min(i,23.99)):day4light(sky(Math.min(i,23.99)))))).join()})`);
+  $("bars").replaceChildren(...Array.from({length:24},(_,i)=>{const e=made("i");e.style.cssText=`--c:${ink.lit[i*4+2]};--h:0`;return e}));
+  bars();
+}
+
+// ---- The wall: one square per photo.
+const sheet=$("sheet"),g=sheet.getContext("2d"),base=document.createElement("canvas"),bg=base.getContext("2d"),air=$("air"),ag=air.getContext("2d");
+let album=null,asked=0,W=0,H=0,dpr=1,lay=null,wall=null,count=null,morph=null;
+let veil=0,veilTo=0,pick=null,sweep=null,rests=0;
+const hot=new Map(),motes=[];
+
+function fit(counts,width,height){
+  const left=50*dpr,room=width-left-82*dpr,top=4*dpr;
+  const at=(p,least=13*dpr,space=5*dpr)=>{
+    const gap=Math.max(1,Math.round(p*.18)),cols=Math.max(1,Math.floor((room+gap)/p));let y=top;
+    const rows=counts.map(n=>{const was=y;y+=Math.max(Math.ceil(n/cols)*p-gap,least)+Math.round(Math.max(space,p*.8));return was});
+    return{p,gap,cols,rows,left,cell:p-gap,tall:y};
+  };
+  const min=Math.max(3,Math.round(2.6*dpr));
+  for(let p=Math.round(19*dpr);p>=min-1;p--){const l=p<min?at(min,12*dpr,2*dpr):at(p);if(l.tall<=height){const more=Math.floor(Math.min(9*dpr,(height-l.tall)/Math.max(1,counts.length-1)));l.rows=l.rows.map((y,k)=>y+k*more);l.tall+=more*(counts.length-1);return l}}
+  return at(Math.max(4,Math.round(5*dpr)));
+}
+function measure(){
+  dpr=devicePixelRatio||1;
+  const box=$("wall"),pad=parseFloat(getComputedStyle(box).paddingLeft);
+  W=Math.max(1,Math.floor((box.clientWidth-2*pad)*dpr));H=Math.max(1,Math.floor(box.clientHeight*dpr));
+  const a=[Math.round(innerWidth*dpr),Math.round(innerHeight*dpr)];
+  if(air.width!=a[0]||air.height!=a[1])[air.width,air.height]=a;
+}
+function sized(tall){
+  const h=Math.max(1,Math.round(tall));
+  if(sheet.width!=W||sheet.height!=h){sheet.width=W;sheet.height=h;sheet.style.width=W/dpr+"px";sheet.style.height=h/dpr+"px"}
+}
+function build(){
+  const from=count&&{n:count.n,cols:count.cols,p:count.p,cell:count.cell};count=null;
+  const n=s.years.reduce((a,y)=>a+y.cells.length,0);
+  const w={id:s.album,n,years:s.years.map(y=>({year:y.year,count:y.count,from:0,n:y.cells.length,here:0})),x:new Float32Array(n),y:new Float32Array(n),slot:new Uint8Array(n),hour:new Float32Array(n),time:new Float64Array(n),kind:new Uint8Array(n),of:new Uint8Array(n),mark:new Uint8Array(n),shown:new Uint8Array(n)};
+  let i=0;
+  s.years.forEach((y,k)=>{
+    w.years[k].from=i;const a=album.years[k]||{times:[],kinds:""};
+    for(let c=0;c<y.cells.length;c++,i++){
+      const kind=a.kinds.length>c?+a.kinds[c]:4,at=a.times[c]||0,min=((at%1440)+1440)%1440;
+      w.kind[i]=kind;w.time[i]=at;w.hour[i]=kind&4?NaN:min/60;w.slot[i]=kind&4?NODATE:min/15|0;w.of[i]=k;
+      w.mark[i]=w.shown[i]=y.cells.charCodeAt(c);if(w.shown[i]==35)w.years[k].here++;
+    }
+  });
+  w.cells=s.years.map(y=>y.cells);
+  wall=w;hot.clear();motes.length=0;veil=veilTo=0;pick=null;sweep=null;
+  place();
+  if(from&&!still()){morph={t0:performance.now(),from,x:new Float32Array(n),y:new Float32Array(n)};
+    for(let i=0;i<n;i++){const j=i%Math.max(1,from.n);morph.x[i]=lay.left+j%from.cols*from.p;morph.y[i]=4*dpr+Math.floor(j/from.cols)*from.p}}
+  labels();bars();wake();
+}
+function place(slide){ // slide: the wall got more or less room, and the squares move to their new spots
+  const old=slide&&lay&&!morph&&!still()?{t0:performance.now(),dur:520,from:{cell:lay.cell},x:wall.x.slice(),y:wall.y.slice()}:null;
+  measure();
+  lay=fit(wall.years.map(y=>y.n),W,H);sized(Math.max(lay.tall,1));
+  wall.years.forEach((y,k)=>{for(let c=0;c<y.n;c++){const i=y.from+c;wall.x[i]=Math.round(lay.left)+c%lay.cols*lay.p;wall.y[i]=Math.round(lay.rows[k])+Math.floor(c/lay.cols)*lay.p}});
+  base.width=W;base.height=sheet.height;for(let i=0;i<wall.n;i++)cell(bg,i,wall.x[i],wall.y[i],lay.cell,wall.shown[i]);
+  morph=old;
+}
+// One square: # arrived, . not yet, o only in iCloud, r smaller copy, x failed.
+function cell(c,i,x,y,z,m,slot=wall.slot[i],k=ink){
+  if(m==35){c.fillStyle=k.lit[slot];c.fillRect(x,y,z,z);return}
+  if(m==46){c.fillStyle=k.dim[slot];c.fillRect(x,y,z,z);return}
+  if(z<7){c.fillStyle=m==120?k.bad:m==114?k.mid[slot]:k.faint;c.fillRect(x,y,z,z);return}
+  const w=Math.max(1,z*.13);
+  if(m==120){c.strokeStyle=k.bad;c.lineWidth=w*1.7;c.beginPath();c.moveTo(x+w,y+w);c.lineTo(x+z-w,y+z-w);c.moveTo(x+z-w,y+w);c.lineTo(x+w,y+z-w);c.stroke();return}
+  c.strokeStyle=k.line;c.lineWidth=w;c.strokeRect(x+w/2,y+w/2,z-w,z-w);
+  if(m==114){c.fillStyle=k.lit[slot];c.fillRect(x,y+z/2,z,z/2)}
+}
+function recell(i){bg.clearRect(wall.x[i],wall.y[i],lay.cell,lay.cell);cell(bg,i,wall.x[i],wall.y[i],lay.cell,wall.shown[i])}
+
+let raf=0,last=0;
+const wake=()=>{raf||=requestAnimationFrame(frame)};
+function frame(now){
+  raf=0;if(now-last<6&&now>=last){wake();return} // a 240 Hz screen gets every other frame
+  const dt=clamp(now-last,1,50);last=now;let busy=false;
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sheet.width,sheet.height);
+  if(count)busy=counting(dt)||busy;
+  else if(wall&&lay){
+    if(morph){busy=true;sorting(now)}
+    else{
+      if(sweep)walk(now);
+      veil+=(veilTo-veil)*(1-Math.exp(-dt/110));if(Math.abs(veil-veilTo)<.004)veil=veilTo;else busy=true;
+      g.globalAlpha=1-veil*.84;g.drawImage(base,0,0);g.globalAlpha=1;
+      if(veil>.01&&pick)picked();else if(!veil&&!sweep)pick=null;
+      if(hot.size){busy=true;for(const[i,t0]of hot)land(i,(now-t0)/620)}
+      if(sweep)busy=true;
+    }
+  }
+  if(motes.length||air.dirty){busy=fly(now)||busy}
+  if(busy)wake();
+}
+// Counting: an empty sheet fills with squares while a band of daylight passes over it.
+function counting(dt){
+  const c=count,top=4*dpr,rows=Math.ceil(c.room/c.cols),w=c.cols+rows,move=!still();
+  c.now+=(c.n-c.now)*(1-Math.exp(-dt/260));if(c.n-c.now<.5)c.now=c.n;
+  const n=Math.floor(c.now),at=((performance.now()/3600)%1.35-.15)*w;
+  for(let i=0;i<c.room;i++){
+    const x=i%c.cols,y=Math.floor(i/c.cols),d=move?at-x-y*.8:-1,k=d>0&&d<46?(1-d/46)**1.6:0,on=i<n;
+    if(on||k<.05){g.globalAlpha=on?.62:.13;g.fillStyle=ink.faint;g.fillRect(c.left+x*c.p,top+y*c.p,c.cell,c.cell)}
+    if(k>=.05){g.globalAlpha=k*(on?.95:.34);g.fillStyle=ink.lit[Math.min(SLOTS-1,x/c.cols*SLOTS|0)];g.fillRect(c.left+x*c.p,top+y*c.p,c.cell,c.cell)}
+  }
+  g.globalAlpha=1;return move||c.now<c.n;
+}
+// Counted files fall into place: one row of squares per year.
+function sorting(now){
+  const t=now-morph.t0,n=wall.n,dur=morph.dur||900,span=morph.dur?0:420,z0=morph.from.cell;let done=true;
+  for(let i=0;i<n;i++){
+    const k=clamp((t-i/n*span)/dur,0,1);if(k<1)done=false;const e=soft(k);
+    cell(g,i,morph.x[i]+(wall.x[i]-morph.x[i])*e,morph.y[i]+(wall.y[i]-morph.y[i])*e,z0+(lay.cell-z0)*e,wall.shown[i]);
+  }
+  if(done)morph=null;
+}
+function picked(){
+  const z=lay.cell;
+  for(let i=0;i<wall.n;i++){
+    const w=pick(i);if(!(w>0))continue;
+    g.globalAlpha=veil*Math.min(1,w);
+    if(w>1||wall.shown[i]==46){g.fillStyle=(w>1?ink.flash:ink.mid)[wall.slot[i]];g.fillRect(wall.x[i],wall.y[i],z,z)}
+    else cell(g,i,wall.x[i],wall.y[i],z,wall.shown[i]);
+  }
+  g.globalAlpha=1;
+}
+// A photo lands in its square: a flash that settles into the colour of its hour.
+function land(i,k){
+  if(k>=1){hot.delete(i);return}
+  if(k<0)return;
+  const e=soft(k),z=lay.cell,big=Math.max(z*1.9,9*dpr),r=(big-z)/2*(1-e);
+  g.globalAlpha=(1-e)*.9;g.fillStyle=ink.flash[wall.slot[i]];g.fillRect(wall.x[i]-r,wall.y[i]-r,z+2*r,z+2*r);g.globalAlpha=1;
+}
+function settle(i){ // the square takes on what the program says about it
+  const w=wall,was=w.shown[i],m=w.mark[i];if(was==m)return;
+  w.shown[i]=m;recell(i);
+  const y=w.years[w.of[i]];
+  if(m==35)y.here++;else if(was==35)y.here--;
+  if(m==35&&y.here==y.n&&s.phase=="copying"&&y.n>=20)cheer(w.of[i]);
+  labelsSoon();
+}
+function cheer(k){
+  const y=wall.years[k],now=performance.now();
+  if(!still())for(let c=0;c<y.n;c++)hot.set(y.from+c,now+c%lay.cols/lay.cols*650);
+  const li=$("years").children[k];if(li){li.classList.remove("cheer");li.offsetWidth;li.classList.add("cheer")}
+  if(y.year>1)callOut(t.yearDone(y.year,num(y.count)),4200);
+}
+// New arrivals leave the phone and fly to their squares.
+function launch(list){
+  const now=performance.now();
+  if(still()||morph||list.length>600){list.forEach(settle);wake();return}
+  const from=$("phone").getBoundingClientRect(),to=sheet.getBoundingClientRect(),low=$("wall").getBoundingClientRect(),every=Math.max(1,Math.ceil(list.length/Math.max(4,46-motes.length)));
+  list.forEach((i,k)=>{
+    const wait=k/list.length*230;
+    if(k%every){later(()=>{if(alive(i)){settle(i);hot.set(i,performance.now());wake()}},wait+500);return}
+    const x1=(to.left+wall.x[i]/dpr)*dpr,y1=(to.top+wall.y[i]/dpr)*dpr;
+    const x0=(from.left+from.width/2)*dpr,y0=(from.top+from.height*.5)*dpr,far=Math.hypot(x1-x0,y1-y0);
+    motes.push({i,id:wall.id,t0:now+wait,dur:520+far/dpr*.42,x0,y0,x1,y1,cx:x0+(x1-x0)*(.2+Math.random()*.25),cy:y0+(y1-y0)*(.75+Math.random()*.3)+40*dpr,turn:(Math.random()-.5)*5,c:ink.lit[wall.slot[i]],seen:y1<(low.bottom)*dpr});
+  });
+  const i=list[list.length-1];look(to.left+wall.x[i]/dpr,to.top+wall.y[i]/dpr);
+  screen(wall.slot[i]);glow(wall.slot[i]);
+  if(!(wall.kind[i]&4)){const h=Math.floor(wall.hour[i]);callOut([`${day(Math.floor(wall.time[i]/1440))}${lang=="zh"?"，":", "}${t.part24(h)}`,t.here],0)}
+  wake();
+}
+// The last big file: its own bar, fed by the phone, so there is always something moving.
+function lastOne(){
+  const e=$("last"),n=s.now,on=tail()&&!!n;e.hidden=!on;if(!on)return;
+  const bar=e.querySelector(".bar"),got=n.got/Math.max(1,n.size),p=part(n);
+  put(e.querySelector("b"),n.name);put(e.querySelector("span"),n.check?t.verify(p):t.of(size(n.got),size(n.size)));put(e.querySelector("p"),n.loose?t.loose:"");
+  bar.style.setProperty("--got",n.check?1:got);bar.style.setProperty("--back",n.check?n.back/Math.max(1,n.size):0);bar.classList.toggle("check",n.check);
+  bar.setAttribute("aria-valuenow",p);bar.setAttribute("aria-label",n.name);
+  if(n.check||s.pause||still()||!wall||!lay||morph||motes.length>9)return;
+  const a=phone.getBoundingClientRect(),z=bar.getBoundingClientRect(),now=performance.now(),slot=Math.min(SLOTS-1,got*SLOTS|0),x=z.left+z.width*got,y=z.top+z.height/2;
+  for(let k=0;k<2;k++){const x0=(a.left+a.width/2)*dpr,y0=(a.top+a.height/2)*dpr,x1=x*dpr,y1=y*dpr;
+    motes.push({i:-1,id:wall.id,t0:now+k*150+Math.random()*60,dur:760,x0,y0,x1,y1,cx:x0+(x1-x0)*(.3+Math.random()*.2),cy:Math.min(y0,y1)-(10+Math.random()*34)*dpr,turn:(Math.random()-.5)*5,c:ink.lit[slot],seen:true})}
+  look(x,y);screen(slot);wake();
+}
+const timers=new Set(),later=(f,ms)=>{const id=setTimeout(()=>{timers.delete(id);f()},ms);timers.add(id)};
+const alive=i=>wall&&i<wall.n;
+function fly(now){
+  ag.setTransform(1,0,0,1,0,0);ag.clearRect(0,0,air.width,air.height);air.dirty=false;
+  for(let k=motes.length-1;k>=0;k--){
+    const m=motes[k];if(!wall||m.id!=wall.id){motes.splice(k,1);continue}
+    const e=(now-m.t0)/m.dur;if(e<0)continue;
+    if(e>=1){motes.splice(k,1);if(m.i>=0){settle(m.i);hot.set(m.i,now)}continue}
+    if(!m.seen)continue;
+    const at=u=>{u=u<0?0:u;const q=u*u*(3-2*u),v=1-q;return[v*v*m.x0+2*v*q*m.cx+q*q*m.x1,v*v*m.y0+2*v*q*m.cy+q*q*m.y1]},[x,y]=at(e),z=Math.max(lay.cell,(8-3*e)*dpr);
+    ag.strokeStyle=m.c;ag.lineCap="round";
+    for(let j=1;j<=4;j++){const[a,b]=at(e-j*.028),[c,d]=at(e-(j-1)*.028);ag.globalAlpha=.34*(1-j/5);ag.lineWidth=z*(.8-j*.13);ag.beginPath();ag.moveTo(a,b);ag.lineTo(c,d);ag.stroke()}
+    ag.globalAlpha=Math.min(1,e*7);ag.fillStyle=m.c;ag.setTransform(Math.cos(m.turn*(1-e)),Math.sin(m.turn*(1-e)),-Math.sin(m.turn*(1-e)),Math.cos(m.turn*(1-e)),x,y);ag.fillRect(-z/2,-z/2,z,z);ag.setTransform(1,0,0,1,0,0);
+  }
+  ag.globalAlpha=1;air.dirty=motes.length>0;
+  return motes.length>0;
+}
+function show(f,ms,deep=.8){pick=f;veilTo=deep;clearTimeout(rests);if(ms)rests=setTimeout(rest,ms);wake()}
+function rest(){if(sweep)return;veilTo=0;wake()}
+
+// One day passes over the whole album: every square lights up at its own hour.
+function dayPasses(ms,after){
+  if(!wall||!wall.n)return after&&after();
+  if(calm.matches){after&&after();return}
+  sweep={t0:performance.now()+250,ms,after,h:-1};veilTo=1;pick=i=>{const d=sweep?sweep.h-wall.hour[i]:9;return d!==d?.3:d<0?0:d<.32?1.2:Math.max(.26,Math.exp(-d*.75))};wake();
+}
+function walk(now){
+  const w=sweep,h=clamp((now-w.t0)/w.ms,0,1)*24;w.h=h;
+  const at=Math.min(23,Math.floor(h));
+  hands(h);if(at!=w.at){w.at=at;hourOn(at)}
+  const q=Math.floor(h*4);if(q!=w.q&&q<SLOTS){w.q=q;screen(q);clock(h);if(q%14==0)glow(q,true)}
+  if(now-w.t0>w.ms){sweep=null;hands(null);hourOn(null);clock();veilTo=0;w.after&&w.after()}
+}
+function stopWalk(){if(sweep){sweep=null;hands(null);hourOn(null);clock();rest()}}
+// Then everything lights up together, oldest first.
+function bloom(){if(!still()&&wall){const now=performance.now();for(let i=0;i<wall.n;i++)hot.set(i,now+(1-i/wall.n)*900)}wake()}
+
+let soon=0;
+const labelsSoon=()=>{soon||=setTimeout(()=>{soon=0;labels()},120)};
+function labels(){
+  if(!wall||!lay){$("years").replaceChildren();return}
+  const box=$("years");while(box.children.length>wall.years.length)box.lastChild.remove();
+  wall.years.forEach((y,k)=>{
+    let li=box.children[k];if(!li){li=made("li");li.append(made("b"),made("span"));box.append(li)}
+    li.style.top=lay.rows[k]/dpr-3+"px";put(li.children[0],y.year>1?String(y.year):"");
+    const full=y.here==y.n,got=full?y.count:Math.min(y.count-1,y.here*s.perCell);
+    put(li.children[1],full||!y.here?num(y.count):num(Math.max(0,got))+" / "+num(y.count));li.classList.toggle("full",full);
+  });
+}
+
+function sync(){
+  if(s.phase=="reading"){
+    wall=null;labels();
+    if(!count){measure();const p=Math.max(4,Math.round(5*dpr)),left=52*dpr,gap=Math.max(1,Math.round(p*.18)),cols=Math.max(1,Math.floor((W-left)/p));count={n:0,now:0,p,left,cell:p-gap,cols,room:cols*Math.floor((H-6*dpr)/p)};sized(H)}
+    count.n=Math.min(s.found,count.room);wake();return;
+  }
+  if(!s.total){count=wall=null;labels();wake();return}
+  if(!album||album.id!=s.album){
+    if(asked!=s.album){const id=asked=s.album;
+      fetch("/album"+query).then(r=>r.json()).catch(()=>null).then(a=>{if(id!=asked)return;album=a&&a.id==id?a:{id,years:[],hours:Array(24).fill(0),today:[]};tales();draw()})}
+    return;
+  }
+  const fits=wall&&wall.id==s.album&&wall.years.length==s.years.length&&wall.n==s.years.reduce((a,y)=>a+y.cells.length,0);
+  if(!fits){build();return}
+  const news=[];
+  s.years.forEach((y,k)=>{
+    if(wall.cells[k]===y.cells)return;
+    const was=wall.cells[k],from=wall.years[k].from;wall.cells[k]=y.cells;
+    for(let c=0;c<y.cells.length;c++)if(was[c]!==y.cells[c]){const i=from+c;wall.mark[i]=y.cells.charCodeAt(c);if(wall.mark[i]==35||wall.mark[i]==114)news.push(i);else settle(i)}
+  });
+  if(news.length)s.phase=="copying"||s.phase=="done"?launch(news):news.forEach(settle);
+  wake();
+}
+
+// ---- The day below the wall.
+function bars(){
+  const most=album?Math.max(1,...album.hours):1;[...$("bars").children].forEach((e,i)=>{const n=album?album.hours[i]:0;e.style.setProperty("--h",n?Math.max(.05,n/most):0)});
+}
+function hands(h){const e=$("hands");e.style.opacity=h==null?0:1;if(h!=null)e.style.transform=`translateX(${h/24*100}%)`}
+function hourOn(h){const box=$("hours");if(h==null)delete box.dataset.at;else box.dataset.at=h;[...$("bars").children].forEach((e,i)=>e.classList.toggle("at",i===h))}
+let held=null;
+function hold(h){
+  if(!wall||!album)return;stopWalk();
+  held=h;hourOn(h);$("hours").setAttribute("aria-valuenow",h);
+  const line=t.hourTale(t.hour(h),num(album.hours[h]));$("hours").setAttribute("aria-valuetext",line);put($("tale"),line);
+  show(i=>Math.floor(wall.hour[i])==h?1:0,0,.95);
+}
+function letGo(){if(held==null)return;held=null;hourOn(null);rest();tell(telling,false)}
+const box=$("hours");
+box.addEventListener("pointermove",e=>{const r=$("bars").getBoundingClientRect(),h=clamp(Math.floor((e.clientX-r.left)/r.width*24),0,23);if(h!==held)hold(h)});
+box.addEventListener("pointerleave",letGo);box.addEventListener("blur",letGo);
+box.addEventListener("keydown",e=>{const d={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(d){e.preventDefault();hold(((held??+box.getAttribute("aria-valuenow"))+d+24)%24)}else if(e.key=="Escape")letGo()});
+$("play").onclick=()=>{if(sweep)stopWalk();else dayPasses(7000)};
+
+// ---- What the album has to tell. Dates and counts only, worked out on this computer.
+let stories=[],telling=0,toldAt=0;
+function tales(){
+  const a=album;stories=[];telling=0;if(!a||!a.days)return;
+  const on=d=>i=>Math.floor(wall.time[i]/1440)==d&&!(wall.kind[i]&4)?1:0,first=Math.floor(a.first/1440),now=Math.floor((Date.now()/6e4-new Date().getTimezoneOffset())/1440);
+  const add=(text,f)=>stories.push({text,f}),top=a.hours.indexOf(Math.max(...a.hours));
+  add(()=>t.sky);
+  add(()=>t.first(day(first).trim(),Math.floor((now-first)/365.2425)),on(first));
+  if(a.today.length)add(()=>t.today(a.today.slice(0,3).map(x=>[x.year,num(x.count)])),i=>a.today.some(x=>on(x.day)(i)));
+  if(a.busiest.count>4)add(()=>t.busiest(day(a.busiest.day),num(a.busiest.count)),on(a.busiest.day));
+  if(a.favorites)add(()=>{let n=0;if(wall&&s.perCell==1)for(let i=0;i<wall.n;i++)if(wall.kind[i]&2&&wall.shown[i]==35)n++;return t.love(num(a.favorites),!s.arrived||s.perCell>1?null:n>=a.favorites?a.favorites:num(n))},i=>wall.kind[i]&2?1:0);
+  add(()=>t.peak(t.hour(top)),i=>Math.abs(wall.hour[i]-top-.5)<1.5?1:0);
+  if(a.streak.days>4)add(()=>t.streak(day(a.streak.from),num(a.streak.days)),i=>{const d=Math.floor(wall.time[i]/1440)-a.streak.from;return d>=0&&d<a.streak.days?1:0});
+  if(a.night>9)add(()=>t.night(num(a.night)),i=>wall.hour[i]>=23||wall.hour[i]<5?1:0);
+  if(a.days>9)add(()=>t.days(num(a.days)));
+}
+function tell(k,light=true){
+  const e=$("tale");if(!stories.length){e.hidden=true;return}
+  telling=k%stories.length;const x=stories[telling],text=x.text();e.hidden=false;toldAt=performance.now();
+  if(e.textContent!==text){e.textContent=text;if(!still())e.animate([{opacity:0,transform:"translateY(5px)"},{opacity:1,transform:"none"}],{duration:420,easing:"cubic-bezier(.16,1,.3,1)"})}
+  if(light&&x.f&&wall&&!sweep)show(x.f,2800,.78);
+}
+$("tale").onclick=()=>{stopWalk();tell(telling+1)};
+setInterval(()=>{if(s&&s.phase=="copying"&&!s.pause&&held==null&&!sweep&&!document.hidden&&!$("tale").matches(":hover,:focus")&&performance.now()-toldAt>13000)tell(telling+1)},1000);
+
+// ---- A loupe over the contact sheet.
+const loupe=$("loupe"),lens=loupe.querySelector("canvas"),lg=lens.getContext("2d");
+function cellAt(x,y){
+  if(!wall||!lay||morph)return-1;
+  for(let k=wall.years.length-1;k>=0;k--){if(y<lay.rows[k]-lay.p/2)continue;
+    const c=Math.floor((x-lay.left)/lay.p),r=Math.floor((y-lay.rows[k])/lay.p),j=Math.max(0,r)*lay.cols+c;
+    return c<0||c>=lay.cols||j>=wall.years[k].n?-1:wall.years[k].from+j}
+  return-1;
+}
+sheet.addEventListener("pointermove",e=>{
+  const r=sheet.getBoundingClientRect(),x=(e.clientX-r.left)*dpr,y=(e.clientY-r.top)*dpr,i=cellAt(x,y);
+  if(i<0||s.phase=="reading"){loupe.classList.remove("on");return}
+  const near=lay.p/dpr>11,p=loupe.querySelector("p"),m={35:t.k.a,46:t.k.w,111:t.k.o,114:t.k.r,120:t.k.x}[wall.shown[i]],k=wall.kind[i],min=((wall.time[i]%1440)+1440)%1440;
+  const line=[k&4?"":t.part24(Math.floor(wall.hour[i])),k&1?t.video:"",k&2?t.heart:"",m].filter(Boolean).join(lang=="zh"?"，":", ");
+  p.replaceChildren(made("b",k&4?t.noDate:`${day(Math.floor(wall.time[i]/1440))} ${String(Math.floor(min/60)).padStart(2,"0")}:${String(min%60).padStart(2,"0")}`),line);
+  loupe.classList.add("on");loupe.classList.toggle("near",near);
+  const flip=e.clientX>innerWidth-300;loupe.classList.toggle("flip",flip);
+  if(!near){
+    const z=lens.width=lens.height=Math.round(108*dpr),q=Math.round(19*dpr),f=q/lay.p,half=z/2/f;
+    for(let k=0;k<wall.years.length;k++){const top=lay.rows[k],yy=wall.years[k];if(top>y+half||top+Math.ceil(yy.n/lay.cols)*lay.p<y-half)continue;
+      for(let r=Math.max(0,Math.floor((y-half-top)/lay.p));r<=(y+half-top)/lay.p;r++)for(let c=Math.max(0,Math.floor((x-half-lay.left)/lay.p));c<=Math.min(lay.cols-1,(x+half-lay.left)/lay.p);c++){const j=r*lay.cols+c;if(j<yy.n)cell(lg,yy.from+j,z/2+(lay.left+c*lay.p-x)*f,z/2+(top+r*lay.p-y)*f,q-Math.round(3*dpr),wall.shown[yy.from+j])}}
+    lg.strokeStyle=ink.ink;lg.lineWidth=2*dpr;lg.strokeRect(z/2+(wall.x[i]-x)*f-2*dpr,z/2+(wall.y[i]-y)*f-2*dpr,q-Math.round(3*dpr)+4*dpr,q-Math.round(3*dpr)+4*dpr);
+  }
+  const wide=loupe.offsetWidth,tall=loupe.offsetHeight,lx=near?(flip?e.clientX-wide-16:e.clientX+16):flip?e.clientX-wide+54:e.clientX-54,ly=near?e.clientY-tall-12:e.clientY-tall-14;
+  loupe.style.transform=`translate(${clamp(lx,6,innerWidth-wide-6)}px,${Math.max(6,ly)}px)`;
+});
+sheet.addEventListener("pointerleave",()=>loupe.classList.remove("on"));
+
+// ---- The phone. It sleeps until it is plugged in, and looks where the photos go.
+const phone=$("phone"),eyes=phone.querySelector(".eyes");
+function face(f,wire){if(phone.dataset.face!=f){phone.dataset.face=f;eyes.style.transform=""}phone.dataset.wire=wire}
+function look(x,y){
+  if(phone.dataset.face!="awake")return;
+  const r=phone.getBoundingClientRect(),dx=x-r.left-r.width/2,dy=y-r.top-r.height*.45,d=Math.hypot(dx,dy)||1,k=Math.min(1,d/90);
+  eyes.style.transform=`translate(${dx/d*11*k}px,${dy/d*12*k}px)`;
+}
+addEventListener("pointermove",e=>{
+  if(!s||s.phase!="copying")look(e.clientX,e.clientY);
+  if(phone.dataset.face=="sleep"){const r=phone.getBoundingClientRect();phone.toggleAttribute("data-peek",e.clientX>r.left-30&&e.clientX<r.right+30&&e.clientY>r.top-30&&e.clientY<r.bottom+30)}
+});
+(function blink(){setTimeout(()=>{if(/awake|calm|worry/.test(phone.dataset.face)&&!document.hidden){phone.dataset.blink="";setTimeout(()=>delete phone.dataset.blink,130)}blink()},2200+Math.random()*4200)})();
+function screen(slot){phone.style.setProperty("--screen",css(mix([10,13,23],rgb(sky((slot+.5)/4)),.62)))}
+function clock(h){const d=new Date,a=h==null?d.getHours():Math.floor(h)%24,b=h==null?d.getMinutes():Math.floor(h%1*4)*15;put(phone.querySelector(".clock"),`${a}:${String(b).padStart(2,"0")}`)}
+setInterval(()=>sweep||clock(),5000);clock();
+function hop(){const e=$("stand");e.classList.remove("hop");e.offsetWidth;e.classList.add("hop")}
+let called=0,quiet=0;
+function callOut(lines,keep){
+  const e=$("call"),now=performance.now();if(now<called)return;called=now+(keep||1900);
+  e.replaceChildren(lines[0],made("b",lines[1]));
+  if(!still())e.animate([{opacity:0,transform:"translateX(10px)"},{opacity:1,transform:"none"}],{duration:380,easing:"cubic-bezier(.16,1,.3,1)"});
+  clearTimeout(quiet);quiet=setTimeout(()=>e.replaceChildren(),Math.max(keep||0,5200));
+}
+function stage(to){
+  if(body.dataset.stage==to)return;
+  if(to=="meet"){screen(thisHour()*4|0);glow(thisHour()*4|0,true)}
+  const a=phone.getBoundingClientRect();body.dataset.stage=to;const b=phone.getBoundingClientRect();
+  if(s0&&!still()&&a.width&&b.width)$("stand").animate([{transformOrigin:"0 0",transform:`translate(${a.left-b.left}px,${a.top-b.top}px) scale(${a.width/b.width})`},{transformOrigin:"0 0",transform:"none"}],{duration:900,easing:"cubic-bezier(.16,1,.3,1)"});
+}
+
+// ---- Headline numbers roll like a counter.
+function roll(e,text){
+  const shape=text.replace(/\d/g,"0");
+  if(e.dataset.shape!==shape){
+    const words=(e.dataset.shape||"").replace(/[0,]/g,"")!==shape.replace(/[0,]/g,"");e.dataset.shape=shape;
+    e.replaceChildren(...text.split(/([\d,]*\d[\d,]*)/).filter(Boolean).map(run=>{
+      if(!/\d/.test(run))return document.createTextNode(run);
+      const w=made("span");w.style.whiteSpace="nowrap";
+      for(const c of run){if(c==","){w.append(c);continue}const d=made("span","","d d"+c),st=made("span","0\n1\n2\n3\n4\n5\n6\n7\n8\n9");st.style.setProperty("--n",c);d.append(st);w.append(d)}
+      return w}));
+    if(words&&s0&&!still())e.parentElement.parentElement.animate([{opacity:0,transform:"translateY(8px)",filter:"blur(5px)"},{opacity:1,transform:"none",filter:"none"}],{duration:480,easing:"cubic-bezier(.16,1,.3,1)"});
+    if(words)put($("live"),text);
+  }else{const ds=e.querySelectorAll(".d>span");let i=0;for(const c of text)if(c>="0"&&c<="9"){const v=ds[i++];if(v&&v.style.getPropertyValue("--n")!==c){v.style.setProperty("--n",c);v.parentNode.className="d d"+c}}}
+}
+
+// Digits are as wide as they are drawn, except while counting, when they keep still.
+function digits(){
+  const f=document.createElement("canvas").getContext("2d");f.font=`600 100px ${getComputedStyle(root).getPropertyValue("--board")}`;
+  const w=[..."0123456789"].map(c=>f.measureText(c).width/100),most=Math.max(...w),e=made("style");
+  e.textContent=w.map((x,i)=>`.d${i}{width:calc(${x.toFixed(3)}em + var(--dw,0)*${(most-x).toFixed(3)}em)}`).join("");document.head.append(e);
+}
+
+// ---- A bell for whoever leaves the room. Off until asked for.
+let bell=false,sound=null;
+function ring(notes){
+  if(!sound)return;sound.resume();
+  notes.forEach(([f,at])=>{[1,2.76,5.4].forEach((k,j)=>{const o=sound.createOscillator(),v=sound.createGain(),t0=sound.currentTime+at+.03;o.frequency.value=f*k;v.gain.setValueAtTime(0,t0);v.gain.linearRampToValueAtTime([.16,.035,.012][j],t0+.008);v.gain.exponentialRampToValueAtTime(1e-4,t0+[2.4,1.1,.5][j]);o.connect(v).connect(sound.destination);o.start(t0);o.stop(t0+2.5)})});
+}
+
+// ---- A picture to keep: the finished wall, with its colours and no photos in it.
+function poster(){
+  const w=1500,h=2000,c=document.createElement("canvas"),p=c.getContext("2d"),k=shades(true),pad=110;c.width=w;c.height=h;
+  p.fillStyle=k.ground;p.fillRect(0,0,w,h);
+  const haze=p.createRadialGradient(w,0,0,w,0,1300);haze.addColorStop(0,`rgba(${k.raw[wall.slot[0]].join()},.2)`);haze.addColorStop(1,`rgba(${k.raw[wall.slot[0]].join()},0)`);p.fillStyle=haze;p.fillRect(0,0,w,h);
+  const st=getComputedStyle(root),board=st.getPropertyValue("--board"),words=st.getPropertyValue("--text"),[a,b]=t.poster(num(s.total));
+  p.textBaseline="alphabetic";p.fillStyle=k.ink;p.font=`600 128px ${board}`;p.fillText(a,pad-6,230);p.font=`600 62px ${board}`;p.fillText(b,pad-2,322);
+  p.fillStyle=k.soft;p.font=`400 32px ${words}`;p.fillText(album.days?`${day(Math.floor(album.first/1440))}${lang=="zh"?" 到 ":" to "}${day(Math.floor(album.last/1440))}`:"",pad,384);
+  const top=460,room=h-top-330,left=pad+110,ys=wall.years.length,gapY=n=>Math.max(16,n*.8);let l;
+  for(let q=46;q>=4;q--){const gap=Math.max(1,Math.round(q*.18)),cols=Math.floor((w-left-pad+gap)/q);let y=0;const rows=wall.years.map(v=>{const was=y;y+=Math.max(Math.ceil(v.n/cols)*q-gap,28)+gapY(q);return was});l={q,cols,rows,cell:q-gap,tall:y};if(y<=room){const more=Math.min(34,(room-y)/Math.max(1,ys-1));l.rows=rows.map((v,j)=>v+Math.round(j*more));break}}
+  const s0=Math.min(1,room/l.tall);p.save();p.translate(0,top);p.scale(1,s0);
+  wall.years.forEach((v,j)=>{p.fillStyle=k.soft;p.font=`500 28px ${board}`;p.fillText(v.year>1?v.year:"",pad,l.rows[j]+Math.min(24,l.cell+14));for(let i=0;i<v.n;i++)cell(p,v.from+i,left+i%l.cols*l.q,l.rows[j]+Math.floor(i/l.cols)*l.q,l.cell,35,wall.slot[v.from+i],k)});p.restore();
+  const by=h-190,most=Math.max(1,...album.hours),bw=(w-2*pad)/24;album.hours.forEach((n,i)=>{const t1=Math.max(n?3:0,n/most*70);p.fillStyle=k.lit[i*4+2];p.fillRect(pad+i*bw,by-t1,bw-5,t1)});
+  p.fillStyle=k.soft;p.font=`400 26px ${words}`;p.fillText(s.perCell>1?t.posterSkyN(s.perCell):t.posterSky,pad,h-124);p.fillStyle=k.ink;p.font=`600 28px ${board}`;p.textAlign="right";p.fillText(lang=="zh"?"到齐 RollCall":"RollCall",w-pad,h-124);
+  return c;
+}
+function keep(){poster().toBlob(b=>{const a=made("a");a.href=URL.createObjectURL(b);a.download=t.posterFile(s.total);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)})}
+
+// ---- Putting it together.
+let thanked=0;
+const heart=()=>{const e=made("span");e.innerHTML='<svg class="heart" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 11C2 7.9.6 6.2.6 4.1A2.8 2.8 0 0 1 6 2.9a2.8 2.8 0 0 1 5.4 1.2C11.4 6.2 10 7.9 6 11z"/></svg>';return e.firstChild};
+function support(){act("support");thanked=Date.now();draw();setTimeout(draw,9100)}
+function draw(){
+  root.lang=lang=="zh"?"zh-CN":"en";
+  put($("name"),t.name);put($("lang"),t.lang);put($("log"),t.log);put($("badge"),t.demo);put($("leave"),t.leave);put($("ask"),t.ask);put($("yes"),t.yes);put($("no"),t.no);
+  $("play").setAttribute("aria-label",t.play);$("play").title=t.play;$("hours").setAttribute("aria-label",t.hours);$("tale").title=t.next;
+  if(!same(document.querySelector(".ticks"),lang))document.querySelector(".ticks").replaceChildren(...[0,6,12,18,24].map(h=>{const e=made("span",lang=="zh"?`${h} 点`:String(h).padStart(2,"0")+":00");e.style.left=h/24*100+"%";return e}));
+  if(closed){document.title=t.name;stage("meet");face("sleep","none");roll($("head"),t.gone);put($("sub"),t.goneSub);$("sub").classList.remove("warn");$("notes").replaceChildren();delete $("notes").dataset.was;$("aside").replaceChildren();delete $("aside").dataset.was;$("foot").hidden=true;return}
+  if(!s)return;
+  $("badge").hidden=$("leave").hidden=!s.demo;
+  const meet=["driver","plug","locked","trust","denied"].includes(s.phase)||!s.total&&s.phase!="reading",busy=s.phase=="copying";
+  stage(meet?"meet":"wall");
+  const f={driver:["sleep","none"],plug:["sleep","off"],locked:["pin","on"],trust:["ask","on"],denied:["no","off"],reading:["scan","on"],checking:["scan","on"]}[s.phase]
+    ||(busy?{unplugged:["worry","off"],locked:["lock","on"],trust:["ask","on"]}[s.pause]||["awake","on"]:s.complete?["happy","on"]:s.error||s.changed?["worry","on"]:s.phase=="done"||meet?["calm","on"]:["awake","on"]);
+  face(...f);
+  const[head,sub,notes,buttons,warn]=words();
+  root.style.setProperty("--dw",busy||s.phase=="checking"?1:0);roll($("head"),head);put($("sub"),sub);$("sub").classList.toggle("warn",!!warn);
+  lastOne();
+  document.title=busy?(s.pause?head:`${Math.min(99,Math.floor(100*s.bytes/Math.max(1,s.need)))}% ${t.name}`):s.phase=="done"?head:t.name;
+  if(!same($("notes"),JSON.stringify(notes))){
+    // What explains a gap is said in full; the rest is one label each, and opens on a click.
+    const full=notes.filter(n=>!n[2]).map(([k,x])=>{const l=made("li",x,k?"":"plain");if(k){l.prepend(made("i","","m "+k));lit(l,k)}return l}),more=notes.filter(n=>n[2]);
+    if(more.length){
+      const l=made("li","","plain more"),p=made("p");p.hidden=true;p.id="more";
+      l.append(...more.map(([,x,label])=>{const b=made("button",label);b.setAttribute("aria-expanded","false");b.setAttribute("aria-controls","more");b.onclick=()=>{const open=b.getAttribute("aria-expanded")=="true";for(const o of l.querySelectorAll("button"))o.setAttribute("aria-expanded","false");b.setAttribute("aria-expanded",!open);p.hidden=open;p.textContent=x};return b}),p);full.push(l);
+    }
+    $("notes").replaceChildren(...full);
+  }
+  // One quiet line: go do something else, or, once everything is here, a way to say thanks.
+  const thanks=Date.now()-thanked<9000,late=(h=>h>=22||h<5)(new Date().getHours()),aside=busy?s.pause?["kept"]:s.left>300||bell||late?["away",late&&s.left>300,bell]:["bell",bell]:s.support&&s.complete&&!sweep?["give",thanks]:[];
+  if(!same($("aside"),lang+aside.join())){
+    const e=$("aside");e.replaceChildren();
+    const sw=()=>{const b=made("button",t.bell,"bell");b.setAttribute("role","switch");b.setAttribute("aria-checked",bell);b.onclick=()=>{bell=!bell;if(bell){try{sound||=new AudioContext;ring([[1318.5,0]]);navigator.locks?.request("bell",()=>new Promise(()=>{}))/* or the browser may put the window to sleep */}catch{}}draw();$("aside").querySelector(".bell")?.focus()};return b};
+    if(aside[0]=="kept")e.append(t.kept);
+    if(aside[0]=="away")e.append(made("span",aside[1]?t.late:t.away),sw());
+    if(aside[0]=="bell")e.append(sw());
+    if(aside[0]=="give"){if(thanks)e.append(t.thanks);else{const w=made("span",t.give[0]),b=made("button","","link");b.append(heart(),t.support);b.onclick=support;w.append(b,t.give[1]);e.append(w)}}
+  }
+  const sup=$("support");sup.hidden=!s.support||busy||s.complete;if(!same(sup,lang)){sup.replaceChildren(heart(),t.support)}
+  if(!same($("acts"),JSON.stringify(buttons)))$("acts").replaceChildren(...buttons.map(b=>{const e=made("button",b.label,b.main&&"main");e.onclick=()=>b.what=="keep"?wall&&album&&keep():act(b.what);return e}));
+  const where=s.dest&&!meet?[t.to,s.dest,s.free>=0?t.free(size(s.free)):"",s.oneDrive?t.one:"",!["copying","checking"].includes(s.phase)&&!s.demo?t.choose:""]:[];
+  if(!same($("where"),JSON.stringify(where))){
+    $("where").replaceChildren();
+    if(where.length){
+      const p=made("p",t.to+" ");p.append(made("span",s.dest,"path"));
+      const q=made("p",where[2]+(where[2]&&where[4]?(lang=="zh"?"，":", "):""));
+      if(where[4]){const c=made("button",t.choose,"link");c.onclick=()=>act("choose",t.pick);q.append(c)}
+      $("where").append(p,q);if(where[3])$("where").append(made("p",t.one,"warn"));
+    }
+  }
+  $("foot").hidden=!buttons.length&&!where.length;
+  $("day").hidden=!album||album.id!=s.album||s.phase=="reading"||!s.total;
+  const kinds=[["a",s.arrived],["w",s.total?waiting():0],["o",s.cloud],["r",s.reduced],["x",s.failed]].filter(k=>k[1]>0);
+  if(!same($("key"),lang+JSON.stringify(kinds)+s.perCell)){
+    $("key").replaceChildren(...kinds.map(([k,n])=>{const e=made("span");e.append(made("i","","m "+k),`${t.k[k]} ${num(n)}`);lit(e,k);return e}));
+    if(s.perCell>1)$("key").append(made("span",t.per(s.perCell)));
+  }
+  sync();
+  if(!$("day").hidden&&held==null&&!sweep){const x=stories[telling];if(!$("tale").textContent||x&&$("tale").textContent!==x.text())tell(telling,false)}
+  if(s0!=s.phase+!!s.pause){if(s.pause){called=0;$("call").replaceChildren()}moved(s0,s.phase)}
+  s0=s.phase+!!s.pause;ask=busy;
+}
+let s0="";
+function moved(was,now){ // the few moments worth marking
+  if(was.startsWith("done")){owed=0;stopWalk();called=0;$("call").replaceChildren()}
+  if(was.startsWith("copying")&&now=="done"){
+    called=0;$("call").replaceChildren();
+    if(bell)ring([[659.3,0],[987.8,.22],[1318.5,.44]]);
+    if(s.complete){const now=performance.now();owed=document.hidden||now-touched>6e4?now:0;if(!document.hidden)later(finale,1100)}
+    else later(()=>show(i=>wall.shown[i]!=35?1.2:0,3200,.85),900);
+  }
+  if(was=="checkingfalse"&&now!="checking"&&!s.changed&&s.found>=s.files&&s.files){callOut(t.checked,6000);bloom()}
+  if(now=="ready"&&was=="readingfalse")hop();
+}
+// Everything is here: a day passes over the album, then the whole wall lights up.
+// Whoever was away or asleep when it finished gets to see it on coming back.
+let owed=0,touched=performance.now();
+const allIn=()=>s&&s.complete&&s.phase=="done";
+function finale(){if(!allIn())return;hop();dayPasses(6200,()=>{if(!allIn())return;bloom();hop();callOut(t.allHere,9000);draw()})}
+function back(){const now=performance.now();touched=now;if(owed&&!document.hidden&&!sweep&&(now-owed>2e4||!wall)){owed=0;later(finale,500)}}
+for(const what of ["pointermove","pointerdown","keydown"])addEventListener(what,back);
+function lit(e,k){ // point at a kind to find its squares on the wall
+  const m={a:35,w:46,o:111,r:114,x:120}[k];
+  e.addEventListener("pointerenter",()=>{if(wall){stopWalk();show(i=>wall.shown[i]==m?1:0,0,.92)}});e.addEventListener("pointerleave",rest);
+}
+
+$("lang").onclick=()=>{lang=lang=="zh"?"en":"zh";t=T[lang];try{localStorage.lang=lang}catch{}$("head").dataset.shape="";draw()};
+$("log").onclick=()=>act("log");$("leave").onclick=()=>act("leave");$("support").onclick=support;
+let seen=0;
+new ResizeObserver(()=>{const w=innerWidth*1e4+innerHeight,slide=w==seen;seen=w;if(wall){place(slide);labels();wake()}else if(count){count=null;s&&sync()}}).observe($("wall"));
+addEventListener("resize",()=>{measure();wake()});
+night.addEventListener("change",()=>{dress();if(wall){place();wake()}});
+setInterval(()=>{if(!document.hidden)dress()},9e5);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){while(motes.length){const i=motes.pop().i;if(i>=0)settle(i)}wake();if(owed){owed=0;later(finale,700)}}});
+addEventListener("keydown",e=>{if(e.key=="Escape")stopWalk()});
+addEventListener("beforeunload",e=>{if(ask)e.preventDefault()});
+addEventListener("pagehide",()=>navigator.sendBeacon(`/do/bye${query}`));
+digits();dress();screen(thisHour()*4|0);glow(thisHour()*4|0,true);measure();
+let misses=0;
+const feed=new EventSource("/events"+query);
+feed.onmessage=e=>{misses=0;closed=false;s=JSON.parse(e.data);draw()};
+feed.onerror=()=>{if(++misses>2||feed.readyState==2){closed=true;ask=false;draw()}};
+draw();
+</script>
+</body>
+</html>
