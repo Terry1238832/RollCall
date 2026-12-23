@@ -43,4 +43,8 @@ Version 0.1. The tests run against a simulated iPhone that speaks the real USB p
 
 `./build.sh` on any system with Go 1.26 or later. `go test ./...` runs the tests. On Linux, `go run . -demo missing` starts the demo and prints its address.
 
+## Support the author
+
+RollCall is free. If it helped, you can [buy the author a coffee](https://afdian.com/a/rollcall) on Afdian (爱发电). It unlocks nothing extra.
+
 MIT license.

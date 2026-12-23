@@ -43,4 +43,8 @@
 
 装了 Go 1.26 或更新版本的任何系统都可以跑 `./build.sh`。`go test ./...` 跑测试。在 Linux 上，`go run . -demo missing` 会打开演示并打印网址。
 
+## 支持作者
+
+到齐是免费的。觉得有用，可以在爱发电[请作者喝杯咖啡](https://afdian.com/a/rollcall)。赞助不会多解锁什么功能。
+
 MIT 许可。
