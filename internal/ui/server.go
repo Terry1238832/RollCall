@@ -69,8 +69,8 @@ func (a *App) remember(udid, folder string) {
 	}
 }
 
-// look starts over: find the phone and count.
-func (a *App) look() {
+// look starts over: find the phone and count. fresh skips the saved scan cache.
+func (a *App) look(fresh bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.cancel != nil {
@@ -81,6 +81,7 @@ func (a *App) look() {
 		parent = a.demoDir
 	}
 	e := engine.New(parent)
+	e.NoCache = fresh
 	if a.demo == nil {
 		e.Recall = func(udid string) string { return a.folders()[udid] }
 		e.Remember = a.remember
@@ -106,7 +107,7 @@ func (a *App) Demo(complete bool) error {
 	a.demo, a.demoDir = p, dir
 	a.mu.Unlock()
 	os.Setenv(address, p.Address())
-	a.look()
+	a.look(false)
 	return nil
 }
 
@@ -151,7 +152,7 @@ func (a *App) Serve(show func(url string)) error {
 	rand.Read(secret)
 	a.key, a.host, a.seen = hex.EncodeToString(secret), l.Addr().String(), time.Now()
 	if e, _ := a.current(); e == nil {
-		a.look()
+		a.look(false)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -293,7 +294,7 @@ func (a *App) do(w http.ResponseWriter, r *http.Request) {
 		}
 	case "look":
 		if !e.Busy() {
-			a.look()
+			a.look(true)
 		}
 	case "folder":
 		win.Open(e.Folder())
@@ -319,7 +320,7 @@ func (a *App) do(w http.ResponseWriter, r *http.Request) {
 	case "leave":
 		if demo {
 			a.endDemo()
-			a.look()
+			a.look(false)
 		}
 	case "bye":
 		a.mu.Lock()

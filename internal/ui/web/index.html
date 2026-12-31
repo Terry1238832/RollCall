@@ -313,6 +313,8 @@ zh:{
   },
   ready:n=>`相册里有 ${n} 张`,readySub:(v,s)=>(v?`其中 ${v} 段是视频，`:"")+`一共 ${s}。`,
   resume:(a,l)=>`到了 ${a} 张，还差 ${l} 张`,resumeSub:s=>`还要拷 ${s}，已经到的不会再拷一遍。`,
+  cachedNote:st=>st?"已秒载上次扫描缓存，可直接接着导出；检测到手机相册之后有变化，拷完后点「重新点数」确认即可。":"已秒载上次扫描缓存，省去重新扫描；若手机刚新拍或删过照片，点「重新点数」刷新。",
+  staleDone:n=>`上次扫描里的 ${n} 张都到了`,staleDoneSub:"这次用的是上次的扫描缓存。点「重新点数」确认一下手机里有没有新拍的照片，确认无遗漏就会显示「全部到齐」。",
   changed:n=>`${n} 个文件和当初拷过来的不一样了`,changedSub:"原来的文件没动。再导一次，会把好的那份重新拷过来，放在旁边。",
   copying:(a,l)=>`到了 ${a} 张，还有 ${l} 张`,nearly:a=>`到了 ${a} 张，正在收尾`,
   tail:(all,a,n,big)=>`${all?"照片都到了":`到了 ${a} 张`}，还有最后 ${n} 个${big?"大":""}文件`,tailSub:(r,s,t)=>`正在拷，还剩 ${r}${s?`，每秒 ${s}，${t}`:""}`,tailCheck:"都拷过来了，正在从硬盘读回来核对一遍。",
@@ -382,6 +384,8 @@ en:{
   },
   ready:n=>`${n} items in the album`,readySub:(v,s)=>(v?`${v} of them videos, `:"")+`${s} in total.`,
   resume:(a,l)=>`${a} arrived, ${l} to go`,resumeSub:s=>`${s} left. What already arrived is not copied again.`,
+  cachedNote:st=>st?"Loaded instantly from your saved scan cache so you can continue right away. The phone's album changed since then—click Count again once finished to confirm nothing new is missing.":"Loaded instantly from your saved scan cache. Click Count again if you took or deleted photos since then.",
+  staleDone:n=>`All ${n} from the cached scan arrived`,staleDoneSub:"This run used the saved scan cache. Click Count again to confirm whether any newer photos were added on the phone.",
   changed:n=>`${n} files no longer match what was copied`,changedSub:"The files were left as they are. Export again to get a good copy next to them.",
   copying:(a,l)=>`${a} arrived, ${l} to go`,nearly:a=>`${a} arrived, finishing up`,
   tail:(all,a,n,big)=>`${all?"Every photo is here":`${a} arrived`}, ${n} last ${big?"big ":""}file${n=="1"?"":"s"} to go`,tailSub:(r,s,t)=>`Copying, ${r} left${s?`, ${s} per second, ${t}`:""}`,tailCheck:"It is all on this PC. Reading it back from the disk to check it.",
@@ -517,9 +521,11 @@ function words(){
     if(s.changed)return[t.changed(num(s.changed)),t.changedSub,[],[b("copy",t.again,1)]];
     const error=s.error=="space"?t.space(size(s.need-s.bytes),size(s.free)):s.error=="disk"?t.disk:"";
     why();
+    if(s.cached)notes.push(["",t.cachedNote(s.stale)]);
     if(s.hidden||s.bursts)notes.push(["",t.odd(s.hidden&&num(s.hidden),s.bursts&&num(s.bursts)),t.short.odd()]);
-    if(!s.arrived)return[t.ready(num(s.total)),error||t.readySub(s.videos&&num(s.videos),size(s.need)),notes,[b("copy",t.start,1)],!!error];
-    return[t.resume(num(s.arrived),num(left)),error||t.resumeSub(size(s.need-s.bytes)),notes,[b("folder",t.folder),b("copy",t.go,1)],!!error];
+    const recount=s.cached?[b("look",t.look)]:[];
+    if(!s.arrived)return[t.ready(num(s.total)),error||t.readySub(s.videos&&num(s.videos),size(s.need)),notes,[...recount,b("copy",t.start,1)],!!error];
+    return[t.resume(num(s.arrived),num(left)),error||t.resumeSub(size(s.need-s.bytes)),notes,[...recount,b("folder",t.folder),b("copy",t.go,1)],!!error];
   }
   const rest=[b("look",t.look),b("check",t.check)],list=s.report?[b("report",t.report)]:[];
   if(s.complete){
@@ -531,6 +537,7 @@ function words(){
   const buttons=[...rest,...list,b("folder",t.folder,!s.todo),...(s.todo?[b("copy",t.again,1)]:[])];
   if(left)return[t.part(num(s.arrived),num(left)),t.partSub,notes,buttons];
   if(s.extras||s.todo)return[t.allBut(num(s.total)),"",notes,buttons];
+  if(s.known&&s.stale)return[t.staleDone(num(s.total)),t.staleDoneSub,notes,[b("check",t.check),...list,b("folder",t.folder),b("look",t.look,1)]];
   return[t.only(num(s.total)),t.onlySub,notes.slice(1),buttons];
 }
 

@@ -165,7 +165,13 @@ func (p *Phone) SetLibrary(rows []Row) error {
 	if err != nil {
 		return err
 	}
-	p.Add("PhotoData/Photos.sqlite", File{Data: data})
+	mod := time.Now()
+	p.mu.Lock()
+	if prev := p.files["PhotoData/Photos.sqlite"]; prev != nil && !mod.After(prev.Mod) {
+		mod = prev.Mod.Add(time.Second)
+	}
+	p.mu.Unlock()
+	p.Add("PhotoData/Photos.sqlite", File{Data: data, Mod: mod})
 	return nil
 }
 

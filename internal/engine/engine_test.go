@@ -501,3 +501,70 @@ func TestScanReportsStagesAndClearsWhenReady(t *testing.T) {
 		}
 	}
 }
+
+func TestScanCacheInstantResumeAndStaleGuard(t *testing.T) {
+	r := newRig(t)
+	many(r, 6)
+	e := r.start()
+	if s := e.State(); s.Cached || s.Total != 6 {
+		t.Fatalf("first run should not be cached: %+v", s)
+	}
+	openedBefore := r.phone.Opened["PhotoData/Photos.sqlite"]
+
+	// Second launch with unchanged DB hits the scan cache without re-reading Photos.sqlite.
+	e2 := r.start()
+	if s := e2.State(); !s.Cached || s.Stale || s.Total != 6 {
+		t.Fatalf("second run should hit fresh cache: %+v", s)
+	}
+	if r.phone.Opened["PhotoData/Photos.sqlite"] != openedBefore {
+		t.Fatalf("expected cache hit without re-reading Photos.sqlite")
+	}
+
+	// Simulate the phone's album changing while there are still uncopied photos:
+	// cache still loads immediately to resume, but marks Stale and refuses Complete.
+	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+	r.save()
+	e3 := r.start()
+	if s := e3.State(); !s.Cached || !s.Stale || s.Total != 6 {
+		t.Fatalf("expected stale cache resume: %+v", s)
+	}
+	doneStale := r.copied(e3)
+	if doneStale.Complete || !doneStale.Stale || doneStale.Arrived != 6 {
+		t.Fatalf("stale cache must never claim complete: %+v", doneStale)
+	}
+	if rep, _ := os.ReadFile(e3.ReportFile()); strings.Contains(string(rep), "全部到齐：") {
+		t.Fatalf("stale report must not claim all here:\n%s", rep)
+	}
+
+	// Explicit recount (NoCache) discovers the 7th photo and reaches Complete.
+	e4 := New(r.root)
+	e4.Poll, e4.Timeout, e4.NoCache = 20*time.Millisecond, 5*time.Second, true
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	e4.Run(ctx)
+	if s := e4.State(); s.Cached || s.Stale || s.Total != 7 || s.Arrived != 6 {
+		t.Fatalf("fresh recount state: %+v", s)
+	}
+	r.want(r.copied(e4), 7, 7, 0, 0, 0, true)
+}
+
+func TestManifestSkipsStatWhenUpgradingWithoutScanCache(t *testing.T) {
+	r := newRig(t)
+	many(r, 8)
+	e := r.start()
+	r.want(r.copied(e), 8, 8, 0, 0, 0, true)
+
+	// Delete only .scan.gz (simulating upgrading from v0.2.1 where only .jsonl exists).
+	os.Remove(scanCachePath(e.Folder(), e.phone.UDID))
+
+	e2 := r.start()
+	s := e2.State()
+	r.want(s, 8, 8, 0, 0, 0, true)
+	if s.Cached {
+		t.Fatal("expected fresh scan when .scan.gz was removed")
+	}
+	// Fresh scan must have written .scan.gz so the next launch is instant.
+	if _, err := os.Stat(scanCachePath(e2.Folder(), e2.phone.UDID)); err != nil {
+		t.Fatalf("expected scan cache to be saved: %v", err)
+	}
+}

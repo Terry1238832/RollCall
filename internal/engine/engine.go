@@ -70,6 +70,9 @@ type State struct {
 	Error      string `json:"error"`
 	Report     bool   `json:"report"`
 	Complete   bool   `json:"complete"`
+	Cached     bool   `json:"cached,omitempty"`  // loaded from saved scan cache
+	Stale      bool   `json:"stale,omitempty"`   // phone DB changed since cache was saved
+	CachedAt   int64  `json:"cachedAt,omitempty"`
 	PerCell    int    `json:"perCell"`
 	Album      int64  `json:"album"`      // which Album goes with this wall
 	ActiveCell int    `json:"activeCell"` // current wall square index being copied, or -1
@@ -101,6 +104,7 @@ type Engine struct {
 	Timeout time.Duration
 	Poll    time.Duration
 	Workers int
+	NoCache bool // skip scan cache and manifest stat-skipping (used by explicit "Count again")
 
 	// Recall and Remember keep each phone's folder between runs. Both may be nil.
 	Recall   func(udid string) string
@@ -115,6 +119,7 @@ type Engine struct {
 	scanDone  int
 	scanTotal int
 	scanBytes int64
+	cachedAt  time.Time
 	phone     *phone.Phone
 	plan      *plan
 	manifest  *manifest
@@ -187,20 +192,60 @@ func (e *Engine) Run(ctx context.Context) {
 				e.mu.Lock()
 				e.phase, e.phone, e.found, e.err = "reading", p, 0, ""
 				e.scanStage, e.scanDone, e.scanTotal, e.scanBytes = "library", 0, 0, 0
+				e.cachedAt = time.Time{}
 				e.mu.Unlock()
+				root := filepath.Join(e.parent, clean(p.Name))
+				if e.Recall != nil {
+					if known := e.Recall(p.UDID); known != "" {
+						root = known
+					}
+				}
+				m := openManifest(root, p.UDID)
 				var pl *plan
-				if pl, err = scan(p, setScan); err == nil {
+				var cachedAt time.Time
+				if !e.NoCache {
+					if cached, savedAt, ok := loadScanCache(root, p.UDID); ok {
+						stamp, serr := phoneDBStamp(p)
+						if serr == nil {
+							sameDB := cached.known && cached.stamp.Size > 0 && stamp == cached.stamp
+							// Count how many items still need copying against the manifest.
+							pending := 0
+							for i := range cached.items {
+								it := &cached.items[i]
+								if it.size < 0 {
+									continue
+								}
+								if r, ok := m.records[it.phone]; ok && r.Size == it.size && r.Mod == it.mod.UnixNano() {
+									continue
+								}
+								pending++
+							}
+							// Use cache immediately if the phone DB is unchanged, or if there is
+							// unfinished work to resume (marking stale so Complete waits for a recount).
+							if sameDB || pending > 0 {
+								cached.cached = true
+								cached.stale = !sameDB
+								pl, cachedAt = cached, savedAt
+								log.Printf("loaded scan cache (%s old, sameDB %v, %d pending)", time.Since(savedAt).Round(time.Second), sameDB, pending)
+							}
+						}
+					}
+				}
+				if pl == nil {
+					var knownM *manifest
+					if !e.NoCache && len(m.records) > 0 {
+						knownM = m
+					}
+					pl, err = scan(p, knownM, setScan)
+					if err == nil {
+						_ = saveScanCache(root, p.UDID, pl)
+					}
+				}
+				if err == nil {
 					if ctx.Err() != nil {
 						return
 					}
-					root := filepath.Join(e.parent, clean(p.Name))
-					if e.Recall != nil {
-						if known := e.Recall(p.UDID); known != "" {
-							root = known
-						}
-					}
 					setScan(scanProgress{stage: "match", done: 0, total: len(pl.items), found: len(pl.items)})
-					m := openManifest(root, p.UDID)
 					pl.place(root, m, func(done, total int) {
 						setScan(scanProgress{stage: "match", done: done, total: total, found: len(pl.items)})
 					})
@@ -213,12 +258,13 @@ func (e *Engine) Run(ctx context.Context) {
 					e.mu.Lock()
 					e.plan, e.manifest, e.root = pl, m, root
 					e.changed, e.err, e.report, e.freeAt = 0, "", "", time.Time{}
+					e.cachedAt = cachedAt
 					e.bytes.Store(have)
 					e.scanStage, e.scanDone, e.scanTotal, e.scanBytes = "", 0, 0, 0
 					e.phase = "ready"
 					e.mu.Unlock()
 					s := e.State()
-					log.Printf("%s, iOS %s: album known %v, %d entries, %d files, %d not on the phone, %d reduced, %d not listed, %d shared, %d sent in Messages", p.Model, p.IOS, s.Known, s.Total, len(pl.items), s.Cloud, s.Small, s.Loose, s.Shared, s.Sent)
+					log.Printf("%s, iOS %s: album known %v, cached %v, stale %v, %d entries, %d files, %d not on the phone, %d reduced, %d not listed, %d shared, %d sent in Messages", p.Model, p.IOS, s.Known, s.Cached, s.Stale, s.Total, len(pl.items), s.Cloud, s.Small, s.Loose, s.Shared, s.Sent)
 					return
 				}
 			}
@@ -280,6 +326,7 @@ func (e *Engine) Choose(dir string) {
 		e.Remember(e.phone.UDID, e.root)
 	}
 	e.replan()
+	_ = saveScanCache(e.root, e.phone.UDID, e.plan)
 	e.phase = "ready"
 }
 
@@ -645,7 +692,12 @@ func (e *Engine) State() State {
 	}
 	// The one sentence this app exists for. Every entry of the album is on this
 	// computer, original size, checked, and nothing else on the phone failed.
-	s.Complete = p.known && s.Total > 0 && s.Arrived == s.Total && s.Extras == 0 && e.settled()
+	// A stale cache (phone DB changed since saving) never claims complete until recounted.
+	s.Cached, s.Stale = p.cached, p.stale
+	if !e.cachedAt.IsZero() {
+		s.CachedAt = e.cachedAt.Unix()
+	}
+	s.Complete = p.known && !p.stale && s.Total > 0 && s.Arrived == s.Total && s.Extras == 0 && e.settled()
 	return s
 }
 

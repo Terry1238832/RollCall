@@ -31,7 +31,7 @@ The exe is not signed, so Windows may warn you the first time. No phone at hand?
 - When everything is here, you can save the wall as a picture. It has the colours, not your photos.
 - Every file is read back from the disk after writing and compared with what the phone sent.
 - "All are here" appears only when every item in the album is on the PC in its original size. If the album list can't be read, it never says so.
-- Pull the cable and plug it back in: it goes on. Run it again: it copies only what is new.
+- Pull the cable and plug it back in: it goes on. Reopening or upgrading loads the saved scan cache for instant resume (copying only what is left), and clicking Count again forces a full fresh scan.
 - Live Photo clips, edited versions and edit data come along, under the same name as their photo.
 - It never overwrites a file, and it cannot delete or change anything on the phone. The code for that does not exist.
 - Everything stays on your PC. The app makes no internet connections. Only when you click "Get Apple Devices" does it open the Store.

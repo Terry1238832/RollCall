@@ -1,8 +1,8 @@
 1 ICON "rollcall.ico"
 1 24 "rollcall.manifest"
 1 VERSIONINFO
-FILEVERSION 0,2,1,0
-PRODUCTVERSION 0,2,1,0
+FILEVERSION 0,2,2,0
+PRODUCTVERSION 0,2,2,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -10,8 +10,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "RollCall"
       VALUE "ProductName", "RollCall"
-      VALUE "FileVersion", "0.2.1"
-      VALUE "ProductVersion", "0.2.1"
+      VALUE "FileVersion", "0.2.2"
+      VALUE "ProductVersion", "0.2.2"
       VALUE "OriginalFilename", "RollCall.exe"
     END
   END

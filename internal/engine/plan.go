@@ -56,6 +56,9 @@ type plan struct {
 	known  bool    // the album database could be read
 	shared int
 	sent   int
+	stamp  dbStamp // Photos.sqlite size/mod when scanned
+	cached bool    // loaded from saved scan cache
+	stale  bool    // cached scan whose phone Photos.sqlite changed since saving
 
 	id      int64
 	perCell int
@@ -207,8 +210,9 @@ func readLibrary(c *afc.Conn, onBytes func(int64)) (*library.Library, error) {
 	return nil, last
 }
 
-// scan lists everything that has to end up on the computer.
-func scan(ph *phone.Phone, progress func(scanProgress)) (*plan, error) {
+// scan lists everything that has to end up on the computer. When knownManifest
+// is non-nil, files already copied at original size skip redundant USB Stat RPCs.
+func scan(ph *phone.Phone, knownManifest *manifest, progress func(scanProgress)) (*plan, error) {
 	report := func(sp scanProgress) {
 		if progress != nil {
 			progress(sp)
@@ -220,6 +224,11 @@ func scan(ph *phone.Phone, progress func(scanProgress)) (*plan, error) {
 	}
 	defer c.Close()
 	p := &plan{known: true}
+	if st, err := connDBStamp(c); err == nil {
+		p.stamp = st
+	} else if afc.IsConnError(err) {
+		return nil, err
+	}
 	report(scanProgress{stage: "library"})
 	lib, err := readLibrary(c, func(n int64) {
 		report(scanProgress{stage: "library", bytes: n})
@@ -350,9 +359,33 @@ func scan(ph *phone.Phone, progress func(scanProgress)) (*plan, error) {
 	}
 
 	keep := make([]bool, len(found))
+	origSize := map[string]int64{}
+	if knownManifest != nil && p.known {
+		for _, a := range lib.Assets {
+			origSize[strings.ToUpper(a.Path())] = a.OriginalSize
+		}
+	}
+	var toStat []int
 	done := 0
-	report(scanProgress{stage: "stat", done: 0, total: len(found), found: len(found)})
-	err = each(ph, len(found), func(c *afc.Conn, i int) error {
+	for i := range found {
+		if knownManifest != nil {
+			if r, ok := knownManifest.records[found[i].phone]; ok && r.Size >= 0 {
+				want, listed := origSize[strings.ToUpper(found[i].phone)]
+				if !listed || r.Size >= want {
+					keep[i] = true
+					found[i].size = r.Size
+					found[i].mod = time.Unix(0, r.Mod)
+					found[i].made = found[i].mod
+					done++
+					continue
+				}
+			}
+		}
+		toStat = append(toStat, i)
+	}
+	report(scanProgress{stage: "stat", done: done, total: len(found), found: len(found)})
+	err = each(ph, len(toStat), func(c *afc.Conn, idx int) error {
+		i := toStat[idx]
 		info, err := c.Stat("/" + found[i].phone)
 		if afc.IsConnError(err) {
 			return err
