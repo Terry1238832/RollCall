@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"rollcall/internal/win"
 )
@@ -49,6 +50,30 @@ func openManifest(root, udid string) *manifest {
 	return m
 }
 
+// left counts the files of a plan that are not noted as copied.
+func (m *manifest) left(p *plan) int {
+	n := 0
+	for i := range p.items {
+		it := &p.items[i]
+		if r, ok := m.records[it.phone]; it.size >= 0 && !(ok && r.Size == it.size && r.Mod == it.mod.UnixNano()) {
+			n++
+		}
+	}
+	return n
+}
+
+// patiently tries something on this computer again for a few seconds. Virus
+// scanners and sync programs like to hold a new file for a moment, and one such
+// moment among half a million files must not end the export.
+func patiently(try func() error) error {
+	err := try()
+	for n := 1; n <= 12 && win.InUse(err); n++ {
+		time.Sleep(time.Duration(10*n*n) * time.Millisecond)
+		err = try()
+	}
+	return err
+}
+
 func (m *manifest) add(r record) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -62,8 +87,11 @@ func (m *manifest) add(r record) error {
 		}
 		win.Hide(filepath.Dir(m.path))
 	}
-	f, err := os.OpenFile(m.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
+	var f *os.File
+	if err := patiently(func() (err error) {
+		f, err = os.OpenFile(m.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		return err
+	}); err != nil {
 		return err
 	}
 	// The leading newline ends a line that a crash may have left unfinished.

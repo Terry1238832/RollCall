@@ -45,12 +45,23 @@ type Phone struct {
 	cert     tls.Certificate
 	listener net.Listener
 	sent     int64
+	plugged  int64 // how often it was plugged in again
 
 	Unplugged   bool
 	TrustAfter  int   // how often the pairing question is still open
 	CutAfter    int64 // unplug after this many bytes
 	StallAfter  int64 // stop answering reads after this many bytes, once
 	BytesPerSec int64
+	Drops       int64          // unplug again and again, each time after this many bytes
+	CutStats    int            // drop one connection at this many files described
+	Journal     bool           // SetLibrary leaves the second half of the album in the -wal file
+	Restless    int            // so many times the album is another one the next time someone looks
+	LeaveOn     string         // unplug when this file is opened
+	Shaky       map[string]int // opening this file ends the connection, so many times
+	BlipOnList  int            // off the cable for a moment at this many folder listings
+	NoSeek      bool           // the phone will not go on in the middle of a file
+	Listed      int            // folder listings answered
+	Asked       int            // files described
 	Opened      map[string]int
 }
 
@@ -115,6 +126,7 @@ type Row struct {
 	library.Asset
 	Trashed, Shared bool
 	Sent            bool // in "Shared with You", never saved
+	Edited          time.Time
 }
 
 // SetLibrary writes the phone's photo database.
@@ -129,11 +141,16 @@ func (p *Phone) SetLibrary(rows []Row) error {
 	if err != nil {
 		return err
 	}
+	if p.Journal {
+		db.SetMaxOpenConns(1)
+		db.Exec("PRAGMA journal_mode = WAL")
+		db.Exec("PRAGMA wal_autocheckpoint = 0")
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
-	tx.Exec(`CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZDIRECTORY VARCHAR, ZFILENAME VARCHAR, ZTRASHEDSTATE INTEGER, ZKIND INTEGER, ZDATECREATED TIMESTAMP, ZBUNDLESCOPE INTEGER, ZHIDDEN INTEGER, ZAVALANCHEUUID VARCHAR, ZVISIBILITYSTATE INTEGER, ZFAVORITE INTEGER)`)
+	tx.Exec(`CREATE TABLE ZASSET (Z_PK INTEGER PRIMARY KEY, ZDIRECTORY VARCHAR, ZFILENAME VARCHAR, ZTRASHEDSTATE INTEGER, ZKIND INTEGER, ZDATECREATED TIMESTAMP, ZBUNDLESCOPE INTEGER, ZHIDDEN INTEGER, ZAVALANCHEUUID VARCHAR, ZVISIBILITYSTATE INTEGER, ZFAVORITE INTEGER, ZADJUSTMENTTIMESTAMP TIMESTAMP)`)
 	tx.Exec(`CREATE TABLE ZADDITIONALASSETATTRIBUTES (Z_PK INTEGER PRIMARY KEY, ZASSET INTEGER, ZORIGINALFILENAME VARCHAR, ZORIGINALFILESIZE INTEGER, ZTIMEZONEOFFSET INTEGER)`)
 	epoch := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	flag := func(b bool) int {
@@ -143,14 +160,26 @@ func (p *Phone) SetLibrary(rows []Row) error {
 		return 0
 	}
 	for i, r := range rows {
-		var burst, zone any
+		if p.Journal && i == len(rows)/2 {
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+			db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+			if tx, err = db.Begin(); err != nil {
+				return err
+			}
+		}
+		var burst, zone, edited any
+		if !r.Edited.IsZero() {
+			edited = r.Edited.Sub(epoch).Seconds()
+		}
 		if r.Burst {
 			burst = "burst"
 		}
 		if r.Zoned {
 			zone = r.Zone
 		}
-		if _, err := tx.Exec(`INSERT INTO ZASSET VALUES(?,?,?,?,?,?,?,?,?,?,?)`, i+1, r.Dir, r.File, flag(r.Trashed), flag(r.Video), r.Taken.Sub(epoch).Seconds(), 2*flag(r.Shared)+3*flag(r.Sent), flag(r.Hidden), burst, 2*flag(r.Burst), flag(r.Favorite)); err != nil {
+		if _, err := tx.Exec(`INSERT INTO ZASSET VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, i+1, r.Dir, r.File, flag(r.Trashed), flag(r.Video), r.Taken.Sub(epoch).Seconds(), 2*flag(r.Shared)+3*flag(r.Sent), flag(r.Hidden), burst, 2*flag(r.Burst), flag(r.Favorite), edited); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES(?,?,?,?,?)`, i+1, i+1, r.OriginalName, r.OriginalSize, zone); err != nil {
@@ -160,8 +189,9 @@ func (p *Phone) SetLibrary(rows []Row) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	db.Close()
+	wal, _ := os.ReadFile(file + "-wal") // it is gone once the database is closed
 	data, err := os.ReadFile(file)
+	db.Close()
 	if err != nil {
 		return err
 	}
@@ -172,11 +202,18 @@ func (p *Phone) SetLibrary(rows []Row) error {
 	}
 	p.mu.Unlock()
 	p.Add("PhotoData/Photos.sqlite", File{Data: data, Mod: mod})
+	if p.Journal {
+		p.Add("PhotoData/Photos.sqlite-wal", File{Data: wal, Mod: mod})
+	}
 	return nil
 }
 
 // Content is what the phone delivers for a generated file.
-func Content(name string, size int64) []byte {
+func Content(name string, size int64) []byte { return part(name, 0, size) }
+
+// part is a piece of that content. It never builds the whole file, so a
+// pretend phone can hold videos larger than the computer's memory.
+func part(name string, from, size int64) []byte {
 	block := make([]byte, 4096)
 	seed := uint64(14695981039346656037)
 	for _, c := range []byte(strings.Trim(name, "/")) {
@@ -189,8 +226,8 @@ func Content(name string, size int64) []byte {
 		binary.LittleEndian.PutUint64(block[i:], seed)
 	}
 	out := make([]byte, size)
-	for i := int64(0); i < size; i += int64(len(block)) {
-		copy(out[i:], block)
+	for i := int64(0); i < size; {
+		i += int64(copy(out[i:], block[(from+i)%int64(len(block)):]))
 	}
 	return out
 }
@@ -208,6 +245,9 @@ func (p *Phone) Unplug() {
 func (p *Phone) Plug() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.Unplugged {
+		p.plugged++ // a real phone gets a new number each time
+	}
 	p.Unplugged = false
 }
 
@@ -233,8 +273,8 @@ func (p *Phone) mux(c net.Conn) {
 		case "ListDevices":
 			list := []any{}
 			if !p.Unplugged {
-				list = append(list, plist.Dict{"DeviceID": 7, "MessageType": "Attached", "Properties": plist.Dict{
-					"ConnectionType": "USB", "DeviceID": 7, "SerialNumber": "00008140-MOCK", "ProductID": 4776, "LocationID": 1, "ConnectionSpeed": 480000000}})
+				list = append(list, plist.Dict{"DeviceID": 7 + p.plugged, "MessageType": "Attached", "Properties": plist.Dict{
+					"ConnectionType": "USB", "DeviceID": 7 + p.plugged, "SerialNumber": "00008140-MOCK", "ProductID": 4776, "LocationID": 1, "ConnectionSpeed": 480000000}})
 			}
 			reply = plist.Dict{"DeviceList": list}
 		case "ReadBUID":
@@ -250,7 +290,7 @@ func (p *Phone) mux(c net.Conn) {
 		case "Connect":
 			n := plist.Int(request, "PortNumber")
 			switch port := (n&0xff)<<8 | n>>8; {
-			case p.Unplugged:
+			case p.Unplugged || plist.Int(request, "DeviceID") != 7+p.plugged:
 				reply["Number"] = 2
 			case port == 62078:
 				next = p.lockdown
@@ -381,6 +421,13 @@ func (p *Phone) afc(raw net.Conn) {
 		switch op := binary.LittleEndian.Uint64(h[32:]); op {
 		case 0x03:
 			p.mu.Lock()
+			p.Listed++
+			if p.Listed == p.BlipOnList {
+				p.mu.Unlock()
+				p.Unplug()
+				p.Plug()
+				return
+			}
 			children, found := p.dirs[name(body)]
 			names := []string{".", ".."}
 			for n := range children {
@@ -395,7 +442,20 @@ func (p *Phone) afc(raw net.Conn) {
 			}
 		case 0x0a:
 			p.mu.Lock()
+			p.Asked++
 			f, isDir := p.files[name(body)], p.dirs[name(body)] != nil
+			if name(body) == "PhotoData/Photos.sqlite" && p.Restless > 0 {
+				p.Restless--
+				now := *f
+				now.Mod = f.Mod.Add(time.Second)
+				p.files[name(body)] = &now
+			}
+			if p.CutStats > 0 {
+				if p.CutStats--; p.CutStats == 0 { // one connection drops while the album is counted
+					p.mu.Unlock()
+					return
+				}
+			}
 			p.mu.Unlock()
 			switch {
 			case f != nil:
@@ -410,9 +470,21 @@ func (p *Phone) afc(raw net.Conn) {
 			p.mu.Lock()
 			f := p.files[n]
 			p.Opened[n]++
+			shaky := p.Shaky[n] > 0
+			if shaky {
+				p.Shaky[n]--
+			}
+			leaves := p.LeaveOn != "" && p.LeaveOn == n
 			p.mu.Unlock()
 			if mode := binary.LittleEndian.Uint64(body); mode != 1 {
 				panic("mock: the app tried to open a file for writing")
+			}
+			if shaky {
+				return
+			}
+			if leaves {
+				p.Unplug()
+				return
 			}
 			if f == nil {
 				ok = status(8)
@@ -429,7 +501,7 @@ func (p *Phone) afc(raw net.Conn) {
 			before := p.sent
 			n := max(0, min(want, file.Size-file.Short-f.at))
 			p.sent += n
-			cut := p.CutAfter > 0 && p.sent > p.CutAfter
+			cut := p.CutAfter > 0 && p.sent > p.CutAfter || p.Drops > 0 && p.sent/p.Drops > before/p.Drops
 			stall := p.StallAfter > 0 && p.sent > p.StallAfter
 			if cut {
 				p.CutAfter = 0
@@ -439,7 +511,6 @@ func (p *Phone) afc(raw net.Conn) {
 			}
 			speed := p.BytesPerSec
 			p.mu.Unlock()
-			_ = before
 			if cut {
 				p.Unplug()
 				return
@@ -455,12 +526,20 @@ func (p *Phone) afc(raw net.Conn) {
 				ok = status(20)
 				break
 			}
-			data := file.Data
-			if data == nil {
-				data = Content(f.name, file.Size)
+			data := part(f.name, f.at, n)
+			if file.Data != nil {
+				data = file.Data[f.at : f.at+n]
 			}
-			ok = answer(2, nil, data[f.at:f.at+n])
+			ok = answer(2, nil, data)
 			f.at += n
+		case 0x11:
+			f := open[binary.LittleEndian.Uint64(body)]
+			if whence := binary.LittleEndian.Uint64(body[8:]); whence != 0 || p.NoSeek {
+				ok = status(7)
+				break
+			}
+			f.at = int64(binary.LittleEndian.Uint64(body[16:]))
+			ok = status(0)
 		case 0x14:
 			delete(open, binary.LittleEndian.Uint64(body))
 			ok = status(0)

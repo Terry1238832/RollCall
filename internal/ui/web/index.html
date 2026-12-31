@@ -54,7 +54,7 @@ h1{margin:0;font:600 36px/1.25 var(--board);letter-spacing:-.005em;text-wrap:bal
 .warn{color:var(--bad)}
 #notes{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px;max-width:74ch}
 #notes:empty{display:none}
-#notes li{padding-left:22px;position:relative;font-size:14px;line-height:1.55}
+#notes li{padding-left:22px;position:relative;font-size:14px;line-height:1.55;text-wrap:pretty}
 #notes li.plain{padding-left:0}
 #notes li i{position:absolute;left:0;top:.4em}
 #notes .more{display:flex;flex-wrap:wrap;gap:6px 8px}
@@ -109,6 +109,7 @@ h1{margin:0;font:600 36px/1.25 var(--board);letter-spacing:-.005em;text-wrap:bal
 .m-slot.stalled .m-sstat,.m-slot.check .m-sstat{color:#b76d12}
 @media (prefers-color-scheme:dark){.m-slot.stalled .m-sstat,.m-slot.check .m-sstat{color:#f5bc69}}
 .m-slot .bar{height:5px;margin-top:0}
+#meter.proof .m-slots,#meter.proof #m-floose{display:none}
 #m-floose{margin:5px 0 0;color:var(--soft);font-size:12px}
 #m-floose:empty{display:none}
 #aside{margin:6px 0 0;color:var(--soft);font-size:13.5px;display:flex;flex-wrap:wrap;gap:5px 14px;align-items:center}
@@ -262,7 +263,7 @@ i.x{background:linear-gradient(45deg,transparent 40%,var(--bad) 40% 60%,transpar
 @keyframes shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(200%)}}
 [data-motion=off] *{transition-duration:.01s!important}[data-motion=off] .glow{transition-duration:1s!important}[data-motion=off] #loupe{transition:none}
 @media (max-width:700px){.m-slots{grid-template-columns:1fr}.day{grid-template-columns:44px minmax(0,1fr)}.told{grid-column:1/-1;padding:8px 0 0}#call{display:none}h1{font-size:29px}[data-stage=meet] h1{font-size:31px}[data-stage=meet] #phone{right:6%}}
-@media (max-height:680px){.m-chart{height:24px}#meter{padding:7px 11px}.say{padding-top:8px;padding-bottom:8px}}
+@media (max-height:680px){.m-chart{height:24px}.m-lo{display:none}#meter{padding:7px 11px}.say{padding-top:8px;padding-bottom:8px}}
 @media (max-height:640px){#play,#hours{display:none}.day{grid-template-columns:1fr;padding-block:8px}.told{grid-column:1;padding:0}.say{min-height:112px;padding-top:8px;padding-bottom:10px}}
 </style>
 </head>
@@ -304,7 +305,7 @@ zh:{
   reading:"正在点数",readingSub:n=>n?`已经看过 ${n} 个文件`:"正在连接手机，准备读相册记录",
   scanSteps:["相册记录","扫描目录","核对文件","对照电脑"],
   scanMsg:{
-    library:b=>b?`正在读手机的相册记录（已读 ${b}）`:"正在连接手机，准备读相册记录",
+    library:(b,of)=>b?`正在读手机的相册记录（${of?`${b} / ${of}`:`已读 ${b}`}）`:"正在连接手机，准备读相册记录",
     folders:(d,tot)=>tot?`正在查找照片目录（${d} / ${tot}）`:"正在查找手机里的照片目录",
     files:(d,tot,f)=>`正在列出照片文件（已查 ${d} / ${tot} 个目录，发现 ${f} 个文件）`,
     edits:(d,tot)=>tot?`正在检查编辑过的照片（${d} / ${tot}）`:"正在检查编辑过的照片",
@@ -313,15 +314,22 @@ zh:{
   },
   ready:n=>`相册里有 ${n} 张`,readySub:(v,s)=>(v?`其中 ${v} 段是视频，`:"")+`一共 ${s}。`,
   resume:(a,l)=>`到了 ${a} 张，还差 ${l} 张`,resumeSub:s=>`还要拷 ${s}，已经到的不会再拷一遍。`,
-  cachedNote:st=>st?"已秒载上次扫描缓存，可直接接着导出；检测到手机相册之后有变化，拷完后点「重新点数」确认即可。":"已秒载上次扫描缓存，省去重新扫描；若手机刚新拍或删过照片，点「重新点数」刷新。",
-  staleDone:n=>`上次扫描里的 ${n} 张都到了`,staleDoneSub:"这次用的是上次的扫描缓存。点「重新点数」确认一下手机里有没有新拍的照片，确认无遗漏就会显示「全部到齐」。",
+  scanLeft:x=>`，${x}`,
+  cachedNote:st=>st?"先接着上次点的数往下拷。手机相册在那之后有变化，拷完会自动再点一遍，新拍的也会一起拷。":"手机相册和上次点数时一样，不用再点一遍，直接接着来。",
+  staleDone:n=>`上次点到的 ${n} 张都到了`,staleDoneSub:"手机相册在那之后可能又有变化，还不能说全部到齐。插着手机点「重新点数」，看看有没有新的。",
+  recount:"都拷过来了，再看一眼手机相册",recountSub:"看看拷的这段时间，相册里有没有添新的。",more:n=>["刚才又发现",`${n} 张新的`],
   changed:n=>`${n} 个文件和当初拷过来的不一样了`,changedSub:"原来的文件没动。再导一次，会把好的那份重新拷过来，放在旁边。",
   copying:(a,l)=>`到了 ${a} 张，还有 ${l} 张`,nearly:a=>`到了 ${a} 张，正在收尾`,
   tail:(all,a,n,big)=>`${all?"照片都到了":`到了 ${a} 张`}，还有最后 ${n} 个${big?"大":""}文件`,tailSub:(r,s,t)=>`正在拷，还剩 ${r}${s?`，每秒 ${s}，${t}`:""}`,tailCheck:"都拷过来了，正在从硬盘读回来核对一遍。",
   big:(n,p,c)=>c?`。这会儿在核对一个 ${n} 的大文件，${p}%`:`。这会儿在拷一个 ${n} 的大文件，${p}%`,loose:"手机里有这个文件，但相册没登记它，所以在手机相册里看不到。它也会一起拷过来。",verify:p=>`硬盘回读校验 ${p}%`,of:(a,b)=>`${a} / ${b}`,speed:(s,t)=>`每秒 ${s}，${t}`,starting:"正在建立传输…",
   tagUsb:"USB 传输中",tagCheck:"硬盘回读校验中",tagStart:"准备传输",peakRate:s=>`峰值 ${s}`,doneBytes:(a,b)=>`已传 ${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
   slotWait:(a,b)=>`等待手机响应… ${a}/${b}`,slotRetry:(r,a,b)=>`重试第 ${r} 次 · ${a}/${b}`,slotCheck:p=>`核对 ${p}%`,slotIdle:"通道就绪",slotNext:"准备下一个…",
-  secs:"不到 1 分钟",mins:n=>`大约还要 ${n} 分钟`,etaHours:(h,m)=>`大约还要 ${h} 小时 ${m} 分钟`,
+  secs:"不到 1 分钟",mins:n=>`大约还要 ${n} 分钟`,etaHours:(h,m)=>`大约还要 ${h} 小时${m?` ${m} 分钟`:""}`,
+  by(d,days){const h=d.getHours();return `，${days>1?`${d.getMonth()+1} 月 ${d.getDate()} 日`:days?"明天":""}${this.part24(h)} ${h%12||12}:${String(d.getMinutes()).padStart(2,"0")} 左右好`},
+  begin:["名册在手","开始点名"],halt:["先停在这儿","到了的都收好了"],rejoin:["手机接上了","接着点名"],
+  mile:(k,n)=>[`已经到了 ${n} 张`,["","四分之一了","一半了","还剩最后四分之一"][k]],nth:n=>["又一个整数",`第 ${n} 张，到！`],
+  took(ms){const m=Math.round(ms/6e4);return m<60?`${m} 分钟`:m<2880?`${Math.round(m/60)} 小时`:`${Math.round(m/1440)} 天`},
+  whileAway(ms,n){return[`你不在的这 ${this.took(ms)}`,`又到了 ${n} 张`]},
   away:"电脑可按 Win+L 锁屏离开（别合盖/休眠、线别拔）；手机短时可息屏，超 1 小时请防自动锁屏。",late:"夜深了，去睡吧。电脑可按 Win+L 锁屏（别合盖/休眠）；传超 1 小时建议手机防锁屏或允许锁定访问配件。",bell:"拷完响一声",
   tipsLabel:"手机和电脑注意事项",
   tips:[
@@ -329,7 +337,7 @@ zh:{
     ["电脑（Windows）","可以按 Win+L 锁屏，程序已开启防自动休眠，后台会继续传输；但请勿合上笔记本盖子或手动进入睡眠/休眠，笔记本建议插电。若使用代理软件，请确保 127.0.0.1 不走代理以获得最流畅的实时刷新。"],
   ],
   unplugged:"手机断开了，插回去会接着拷",pLocked:"手机锁上了，解锁后会接着拷",pTrust:"手机在等你点「信任」",kept:"别急，已经到的都在电脑里了。",
-  checking:"正在重新核对电脑上的文件",checkingSub:(a,b)=>`${a} / ${b}`,checked:["又核对了一遍","都对得上"],
+  checking:"正在重新核对电脑上的文件",checkingSub:(a,b)=>`从硬盘上一个一个读出来，和当初手机发来的比对。${a} / ${b}`,tagDisk:"正在读硬盘",seenBytes:(a,b)=>`已核对 ${a} / ${b}`,awayHead:"没核对完",awaySub:"看不到存照片的那个盘了。把它接回来，再核对一次。",checked:["又核对了一遍","都对得上"],
   all:n=>`${n} 张，全部到齐`,allSub:"每个文件写到硬盘后都读回来核对过。",span:(a,b)=>`从 ${a}的第一张，到 ${b}的最近一张，一张都没少。`,
   allNote:["想从手机上删照片，先把这个文件夹再备份一份。","开着「iCloud 照片」时，在手机上删掉的照片，iCloud 里也会一起删掉。"],
   part:(a,l)=>`到了 ${a} 张，还差 ${l} 张`,partSub:"到了的都核对过。差的这些都有下落，原因在下面。",
@@ -343,10 +351,11 @@ zh:{
   shared:n=>`共享相册里还有 ${n} 张，不算在内。`,
   short:{sent:n=>`${n} 张在「信息」里，没拷`,shared:n=>`共享相册 ${n} 张，不算在内`,odd:()=>"为什么比手机上显示的多",del:()=>"删手机照片前，先看这里",tips:()=>"手机和电脑注意事项"},allHere:["一张不少","都到啦！"],
   sent:n=>`另有 ${n} 张是别人在「信息」里发来的，还没存进你的相册，这里拷不到。想留的话，在手机的「照片」里打开它，存下来，再重新点数。`,
-  space:(a,b)=>`放不下：要拷 ${a}，这个盘只剩 ${b}。换个文件夹，或者先腾点地方。`,disk:"写不进这个文件夹。看看硬盘是不是拔掉了，或者换个文件夹。",
+  space:(a,b)=>`放不下：还需要 ${a}，这个盘只剩 ${b}。换个文件夹，或者先腾点地方。`,
+  tooBig:n=>`${n} 个文件超过 4 GB，这个盘是 FAT32 格式，放不下这么大的文件。换到 NTFS 或 exFAT 格式的盘就行，其余的照常拷。`,disk:"写不进这个文件夹。看看硬盘是不是拔掉了，或者换个文件夹。",
   to:"存到",free:s=>`这个盘还剩 ${s}`,one:"这个文件夹在 OneDrive 里，照片会跟着传上去，占 OneDrive 的空间。",
   start:"开始导出",go:"接着导出",stop:"停下",again:"再试一次",look:"重新点数",folder:"打开文件夹",report:"看清单",check:"重新核对",choose:"换个文件夹",pick:"照片存到哪里",
-  k:{a:"到了",w:"还没到",o:"只在 iCloud",r:"只有缩小版",x:"没拷成"},per:n=>`一格是 ${n} 张`,gone:"程序已经关了",goneSub:"要接着用，重新打开它就行。",
+  k:{a:"到了",w:"还没到",o:"只在 iCloud",r:"只有缩小版",x:"没拷成"},per:n=>`一格是 ${n} 张`,cellOf:n=>`这一格有 ${n} 张`,fromTo:(a,b)=>`${a} 到 ${b}`,gone:"程序已经关了",goneSub:"要接着用，重新打开它就行。",
   date:(y,m,d)=>`${y} 年 ${m} 月 ${d} 日`,noDate:"没有日期",
   part24:h=>h<5?"凌晨":h<7?"清晨":h<11?"上午":h<13?"中午":h<17?"下午":h<19?"傍晚":h<23?"晚上":"深夜",
   hour(h){return `${this.part24(h)} ${h%12||12} 点`},here:"到！",video:"视频",heart:"点过红心",
@@ -375,7 +384,7 @@ en:{
   reading:"Counting",readingSub:n=>n?`${n} files so far`:"Connecting to read the phone's album database",
   scanSteps:["Album DB","Folders","Files","Local PC"],
   scanMsg:{
-    library:b=>b?`Reading the phone's album database (${b})`:"Connecting to read the phone's album database",
+    library:(b,of)=>b?`Reading the phone's album database (${of?`${b} / ${of}`:b})`:"Connecting to read the phone's album database",
     folders:(d,tot)=>tot?`Finding photo folders (${d} / ${tot})`:"Finding photo folders on the phone",
     files:(d,tot,f)=>`Listing files (${d} / ${tot} folders, ${f} files found)`,
     edits:(d,tot)=>tot?`Checking edited photos (${d} / ${tot})`:"Checking edited photos",
@@ -384,15 +393,22 @@ en:{
   },
   ready:n=>`${n} items in the album`,readySub:(v,s)=>(v?`${v} of them videos, `:"")+`${s} in total.`,
   resume:(a,l)=>`${a} arrived, ${l} to go`,resumeSub:s=>`${s} left. What already arrived is not copied again.`,
-  cachedNote:st=>st?"Loaded instantly from your saved scan cache so you can continue right away. The phone's album changed since then—click Count again once finished to confirm nothing new is missing.":"Loaded instantly from your saved scan cache. Click Count again if you took or deleted photos since then.",
-  staleDone:n=>`All ${n} from the cached scan arrived`,staleDoneSub:"This run used the saved scan cache. Click Count again to confirm whether any newer photos were added on the phone.",
+  scanLeft:x=>`, ${x}`,
+  cachedNote:st=>st?"Going on from the last count. The phone's album has changed since, so it is counted once more at the end, and anything new comes along too.":"The phone's album is the same as at the last count, so there is no need to count again.",
+  staleDone:n=>`All ${n} from the last count arrived`,staleDoneSub:"The phone's album may have changed since, so this is not yet everything. With the phone connected, click Count again to look for anything new.",
+  recount:"All copied, one more look at the album",recountSub:"Checking whether anything new came in meanwhile.",more:n=>["Just found",`${n} new ${n=="1"?"one":"ones"}`],
   changed:n=>`${n} files no longer match what was copied`,changedSub:"The files were left as they are. Export again to get a good copy next to them.",
   copying:(a,l)=>`${a} arrived, ${l} to go`,nearly:a=>`${a} arrived, finishing up`,
   tail:(all,a,n,big)=>`${all?"Every photo is here":`${a} arrived`}, ${n} last ${big?"big ":""}file${n=="1"?"":"s"} to go`,tailSub:(r,s,t)=>`Copying, ${r} left${s?`, ${s} per second, ${t}`:""}`,tailCheck:"It is all on this PC. Reading it back from the disk to check it.",
   big:(n,p,c)=>c?`. Checking a ${n} file, ${p}%`:`. Now on a ${n} file, ${p}%`,loose:"This file is on the phone but not in its album, so you will not see it in Photos. It is copied too.",verify:p=>`Verifying on disk ${p}%`,of:(a,b)=>`${a} of ${b}`,speed:(s,t)=>`${s} per second, ${t}`,starting:"Starting transfer…",
   tagUsb:"Transferring over USB",tagCheck:"Verifying on disk",tagStart:"Starting",peakRate:s=>`Peak ${s}`,doneBytes:(a,b)=>`${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
   slotWait:(a,b)=>`Waiting on phone… ${a}/${b}`,slotRetry:(r,a,b)=>`Retry #${r} · ${a}/${b}`,slotCheck:p=>`Verify ${p}%`,slotIdle:"Channel ready",slotNext:"Next file…",
-  secs:"less than a minute left",mins:n=>`about ${n} min left`,etaHours:(h,m)=>`about ${h} h ${m} min left`,
+  secs:"less than a minute left",mins:n=>`about ${n} min left`,etaHours:(h,m)=>`about ${h} h${m?` ${m} min`:""} left`,
+  by(d,days){const h=d.getHours();return `, done ${days>1?`on ${this.date(d.getFullYear(),d.getMonth()+1,d.getDate())} `:days?"tomorrow ":""}around ${h%12||12}:${String(d.getMinutes()).padStart(2,"0")} ${h<12?"am":"pm"}`},
+  begin:["The list is ready","Calling the roll"],halt:["Stopped here","What arrived is safe"],rejoin:["The phone is back","Going on"],
+  mile:(k,n)=>[`${n} have arrived`,["","A quarter of the way","Halfway there","One quarter to go"][k]],nth:n=>["A round number",`Number ${n} is here!`],
+  took(ms){const m=Math.round(ms/6e4);return m<60?`${m} min`:m<2880?`${Math.round(m/60)} h`:`${Math.round(m/1440)} days`},
+  whileAway(ms,n){return[`In the ${this.took(ms)} you were away`,`${n} more arrived`]},
   away:"Win+L lock is fine (don't sleep or close the lid). Short iPhone sleep is fine; for 1h+ exports, prevent auto-lock.",late:"It's late. Win+L is fine (don't close the lid or sleep). For 1h+ exports, keep the iPhone awake or allow locked USB accessories.",bell:"Ring when done",
   tipsLabel:"Phone & PC tips",
   tips:[
@@ -400,7 +416,7 @@ en:{
     ["Windows PC","Pressing Win+L to lock Windows is safe—RollCall prevents automatic sleep while copying. Do not close a laptop lid or manually trigger Sleep/Hibernate, and keep laptops plugged in. If you use a local proxy, bypass 127.0.0.1 for smooth live updates."],
   ],
   unplugged:"The phone is disconnected. Plug it back in to go on.",pLocked:"The phone is locked. Unlock it to go on.",pTrust:"The phone is waiting for you to tap Trust.",kept:"No rush. What already arrived is safely on this PC.",
-  checking:"Checking the files on this PC again",checkingSub:(a,b)=>`${a} / ${b}`,checked:["Checked again","Everything matches"],
+  checking:"Checking the files on this PC again",checkingSub:(a,b)=>`Each one is read from the disk and compared with what the phone sent. ${a} / ${b}`,tagDisk:"Reading from disk",seenBytes:(a,b)=>`Checked ${a} / ${b}`,awayHead:"The check did not finish",awaySub:"The drive with the photos is gone. Connect it again and check once more.",checked:["Checked again","Everything matches"],
   all:n=>`All ${n} are here`,allSub:"Every file was read back from the disk and checked.",span:(a,b)=>`From the first one on ${a} to the latest on ${b}, not one is missing.`,
   allNote:["Before deleting photos from the phone, make a second backup of this folder.","With iCloud Photos on, deleting a photo on the phone also deletes it from iCloud."],
   part:(a,l)=>`${a} arrived, ${l} missing`,partSub:"Everything that arrived was checked. Here is why the rest is missing.",
@@ -414,10 +430,11 @@ en:{
   shared:n=>`${n} more are in shared albums and not counted.`,
   short:{sent:n=>`${n} in Messages, not copied`,shared:n=>`${n} in shared albums, not counted`,odd:()=>"Why more than the phone says",del:()=>"Before you delete from the phone",tips:()=>"Phone & PC tips"},allHere:["Not one missing","All here!"],
   sent:n=>`${n} more were sent to you in Messages and never saved to your library. They can't be copied from here. To keep them, open them in Photos on the phone, save them, and count again.`,
-  space:(a,b)=>`Not enough room: ${a} to copy, ${b} free. Choose another folder or free up some space.`,disk:"Can't write to this folder. Check that the drive is connected, or choose another folder.",
+  space:(a,b)=>`Not enough room: ${a} needed, ${b} free. Choose another folder or free up some space.`,
+  tooBig:n=>`${n=="1"?"1 file is":`${n} files are`} larger than 4 GB, and this drive is FAT32, which cannot hold files that big. A drive with NTFS or exFAT can. Everything else is copied as usual.`,disk:"Can't write to this folder. Check that the drive is connected, or choose another folder.",
   to:"Saving to",free:s=>`${s} free on this drive`,one:"This folder is in OneDrive, so the photos will be uploaded and use your OneDrive space.",
   start:"Export",go:"Continue",stop:"Stop",again:"Try again",look:"Count again",folder:"Open folder",report:"See the list",check:"Check again",choose:"Change folder",pick:"Where should the photos go?",
-  k:{a:"Arrived",w:"Not yet",o:"Only in iCloud",r:"Smaller copy only",x:"Failed"},per:n=>`One square is ${n} items`,gone:"The app has closed",goneSub:"Open it again to go on.",
+  k:{a:"Arrived",w:"Not yet",o:"Only in iCloud",r:"Smaller copy only",x:"Failed"},per:n=>`One square is ${n} items`,cellOf:n=>`${n} items in this square`,fromTo:(a,b)=>`${a} to ${b}`,gone:"The app has closed",goneSub:"Open it again to go on.",
   date:(y,m,d)=>`${d} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m-1]} ${y}`,noDate:"No date",
   part24:h=>h<5?"small hours":h<7?"dawn":h<11?"morning":h<13?"midday":h<17?"afternoon":h<19?"dusk":h<23?"evening":"late night",
   hour:h=>(h%12||12)+(h<12?" am":" pm"),here:"Here!",video:"video",heart:"favorite",
@@ -446,7 +463,14 @@ const size2=b=>b>=2**40?(b/2**40).toFixed(2)+" TB":b>=2**30?(b/2**30).toFixed(2)
 const fmtSpeed=bps=>!(bps>0)?["0.0","MB/s"]:bps<1048576?[String(Math.max(1,Math.round(bps/1024))),"KB/s"]:[(bps/1048576)>=100?String(Math.round(bps/1048576)):(bps/1048576).toFixed(1),"MB/s"];
 const speedStr=bps=>{const[v,u]=fmtSpeed(bps);return v+" "+u};
 const act=(what,text=lang)=>fetch(`/do/${what}${query}`,{method:"POST",body:text}).catch(()=>{});
-const time=n=>{if(n<60)return t.secs;const m=Math.round(n/60);return m<60?t.mins(m):t.etaHours(Math.floor(m/60),m%60)};
+// A long wait is told in rounder numbers, together with the hour it ends.
+const time=n=>{
+  if(n<60)return t.secs;
+  let m=Math.round(n/60);if(m<60)return t.mins(m);
+  if(m>=180)m=Math.round(m/10)*10;
+  const done=new Date(Math.round((Date.now()+n*1e3)/6e5)*6e5),midnight=new Date;midnight.setHours(0,0,0,0);
+  return t.etaHours(Math.floor(m/60),m%60)+t.by(done,Math.floor((done-midnight)/864e5));
+};
 const waiting=()=>s.total-s.arrived-s.cloud-s.reduced-s.failed;
 // All photos are here, but something big is still on its way.
 const tail=()=>s.phase=="copying"&&!waiting()&&s.tail>0&&(s.rest>=5e7||!!s.now&&s.now.size>=5e7);
@@ -464,7 +488,7 @@ const soft=x=>1-(1-x)**4;
 function scanFrac(){
   const st=s.scanStage||"library",d=s.scanDone||0,tot=s.scanTotal||0,r=tot?clamp(d/tot,0,1):0;
   switch(st){
-    case"library":return .03+.19*(1-Math.exp(-(s.scanBytes||0)/1.2e8));
+    case"library":return .03+.19*(s.scanSize>0?clamp((s.scanBytes||0)/s.scanSize,0,1):1-Math.exp(-(s.scanBytes||0)/1.2e8));
     case"folders":return .22+.06*r;
     case"files":return .28+.14*r;
     case"edits":return .42+.10*r;
@@ -473,14 +497,22 @@ function scanFrac(){
     default:return .03;
   }
 }
+// Half a million files take a quarter of an hour to count: say how long is left.
+let counted=null;
+function scanLeft(){
+  if(s.scanStage!="stat"||!s.scanTotal){counted=null;return""}
+  const now=performance.now();if(!counted||s.scanDone<counted.done)counted={at:now,done:s.scanDone};
+  const secs=(now-counted.at)/1e3,did=s.scanDone-counted.done;if(secs<4||did<200)return"";
+  const left=(s.scanTotal-s.scanDone)/did*secs;return left>20?t.scanLeft(time(left)):"";
+}
 function scanText(){
   const m=t.scanMsg,st=s.scanStage||"library";
   switch(st){
-    case"library":return m.library(s.scanBytes?size2(s.scanBytes):"");
+    case"library":return m.library(s.scanBytes?size2(s.scanBytes):"",s.scanSize?size2(s.scanSize):"");
     case"folders":return m.folders(num(s.scanDone||0),s.scanTotal?num(s.scanTotal):0);
     case"files":return m.files(num(s.scanDone||0),num(s.scanTotal||0),num(s.found||0));
     case"edits":return m.edits(num(s.scanDone||0),s.scanTotal?num(s.scanTotal):0);
-    case"stat":return m.stat(num(s.scanDone||0),s.scanTotal?num(s.scanTotal):0,num(s.found||0));
+    case"stat":return m.stat(num(s.scanDone||0),s.scanTotal?num(s.scanTotal):0,num(s.found||0))+scanLeft();
     case"match":return m.match(num(s.scanDone||0),s.scanTotal?num(s.scanTotal):0);
     default:return t.readingSub(s.found&&num(s.found));
   }
@@ -493,8 +525,8 @@ function words(){
     if(!s.known)notes.push(["",t.unknown]);
     if(s.cloud)notes.push(["o",t.cloud(num(s.cloud))]);
     if(s.small)notes.push(["r",t.reduced(num(s.small))]);
-    if(s.failed)notes.push(["x",t.failed(num(s.failed))]);
-    if(s.extras)notes.push(["x",t.extras(num(s.extras))]);
+    if(s.tooBig)notes.push(["x",t.tooBig(num(s.tooBig))]);
+    if(s.failed+s.extras>s.tooBig){if(s.failed)notes.push(["x",t.failed(num(s.failed))]);if(s.extras)notes.push(["x",t.extras(num(s.extras))])}
     apart();
   };
   const apart=()=>{
@@ -507,7 +539,7 @@ function words(){
   case"plug":return[t.plug,t.plugSub,plain([...t.plugNote,t.safe]),[b("demo",t.tryDemo)]];
   case"locked":case"trust":return[t[s.phase],t[s.phase+"Sub"],plain([t.safe]),[]];
   case"denied":return[t.denied,t.deniedSub,plain([t.safe]),[]];
-  case"reading":return[t.reading,scanText(),[],[]];
+  case"reading":return[s.again?t.recount:t.reading,s.again&&(!s.scanStage||s.scanStage=="library")?t.recountSub:scanText(),[],[]];
   case"checking":return[t.checking,t.checkingSub(num(s.found),num(s.files+s.changed)),[],[b("stop",t.stop)]];
   case"copying":{
     const stuck={unplugged:t.unplugged,locked:t.pLocked,trust:t.pTrust}[s.pause],now=s.now;
@@ -519,7 +551,7 @@ function words(){
   if(!s.total&&!s.todo)return[t.empty,"",(why(),notes),[b("look",t.look,1)]];
   if(s.phase=="ready"&&s.todo){
     if(s.changed)return[t.changed(num(s.changed)),t.changedSub,[],[b("copy",t.again,1)]];
-    const error=s.error=="space"?t.space(size(s.need-s.bytes),size(s.free)):s.error=="disk"?t.disk:"";
+    const error=s.error=="space"?t.space(size(s.room||s.need-s.bytes),size(s.free)):s.error=="disk"?t.disk:s.error=="away"?t.awaySub:"";
     why();
     if(s.cached)notes.push(["",t.cachedNote(s.stale)]);
     if(s.hidden||s.bursts)notes.push(["",t.odd(s.hidden&&num(s.hidden),s.bursts&&num(s.bursts)),t.short.odd()]);
@@ -527,6 +559,7 @@ function words(){
     if(!s.arrived)return[t.ready(num(s.total)),error||t.readySub(s.videos&&num(s.videos),size(s.need)),notes,[...recount,b("copy",t.start,1)],!!error];
     return[t.resume(num(s.arrived),num(left)),error||t.resumeSub(size(s.need-s.bytes)),notes,[...recount,b("folder",t.folder),b("copy",t.go,1)],!!error];
   }
+  if(s.error=="away")return[t.awayHead,t.awaySub,[],[b("folder",t.folder),b("check",t.check,1)],true];
   const rest=[b("look",t.look),b("check",t.check)],list=s.report?[b("report",t.report)]:[];
   if(s.complete){
     const a=album&&album.id==s.album&&album.days?album:null;
@@ -588,7 +621,7 @@ let veil=0,veilTo=0,pick=null,sweep=null,rests=0;
 const hot=new Map(),motes=[];
 
 function fit(counts,width,height){
-  const left=50*dpr,room=width-left-82*dpr,top=4*dpr;
+  const most=Math.max(0,...s.years.map(y=>y.count)),left=50*dpr,room=width-left-(most>=1e5?116:most>=1e4?102:82)*dpr,top=4*dpr;
   const at=(p,least=13*dpr,space=5*dpr)=>{
     const gap=Math.max(1,Math.round(p*.18)),cols=Math.max(1,Math.floor((room+gap)/p));let y=top;
     const rows=counts.map(n=>{const was=y;y+=Math.max(Math.ceil(n/cols)*p-gap,least)+Math.round(Math.max(space,p*.8));return was});
@@ -612,13 +645,14 @@ function sized(tall){
 function build(){
   const from=count&&{n:count.n,cols:count.cols,p:count.p,cell:count.cell};count=null;
   const n=s.years.reduce((a,y)=>a+y.cells.length,0);
-  const w={id:s.album,n,years:s.years.map(y=>({year:y.year,count:y.count,from:0,n:y.cells.length,here:0})),x:new Float32Array(n),y:new Float32Array(n),slot:new Uint8Array(n),hour:new Float32Array(n),time:new Float64Array(n),kind:new Uint8Array(n),of:new Uint16Array(n),mark:new Uint8Array(n),shown:new Uint8Array(n)};
+  const w={id:s.album,n,years:s.years.map(y=>({year:y.year,count:y.count,from:0,n:y.cells.length,here:0})),x:new Float32Array(n),y:new Float32Array(n),slot:new Uint8Array(n),hour:new Float32Array(n),time:new Float64Array(n),kind:new Uint8Array(n),end:new Float64Array(n),hrs:new Uint32Array(n),of:new Uint16Array(n),mark:new Uint8Array(n),shown:new Uint8Array(n)};
   let i=0;
   s.years.forEach((y,k)=>{
     w.years[k].from=i;const a=album.years[k]||{times:[],kinds:""};
     for(let c=0;c<y.cells.length;c++,i++){
       const kind=a.kinds.length>c?+a.kinds[c]:4,at=a.times[c]||0,min=((at%1440)+1440)%1440;
       w.kind[i]=kind;w.time[i]=at;w.hour[i]=kind&4?NaN:min/60;w.slot[i]=kind&4?NODATE:min/15|0;w.of[i]=k;
+      w.end[i]=a.ends?a.ends[c]:at;w.hrs[i]=kind&4?0:a.hours?a.hours[c]:1<<(min/60|0);
       w.mark[i]=w.shown[i]=y.cells.charCodeAt(c);if(w.shown[i]==35)w.years[k].here++;
     }
   });
@@ -649,11 +683,12 @@ function cell(c,i,x,y,z,m,slot=wall.slot[i],k=ink){
 }
 function recell(i){bg.clearRect(wall.x[i],wall.y[i],lay.cell,lay.cell);cell(bg,i,wall.x[i],wall.y[i],lay.cell,wall.shown[i])}
 
-let raf=0,last=0;
+let raf=0,last=0,doze=0;
 const wake=()=>{raf||=requestAnimationFrame(frame)};
+const checking=()=>s&&s.phase=="checking"&&s.activeCell>=0;
 function frame(){
-  raf=0;const now=performance.now();if(now-last<6&&now>=last){wake();return} // a 240 Hz screen gets every other frame
-  const dt=clamp(now-last,1,50);last=now;let busy=false;
+  raf=0;const now=performance.now();if(now-last<(now-touched>3e5?22:6)&&now>=last){wake();return} // a 240 Hz screen gets every other frame, and an empty chair fewer
+  const dt=clamp(now-last,1,50);last=now;let busy=false,pulsing=false;
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sheet.width,sheet.height);
   if(count)busy=counting(dt,now)||busy;
   else if(wall&&lay){
@@ -671,13 +706,17 @@ function frame(){
         g.beginPath();g.arc(bx,by,rad,0,Math.PI*2);g.stroke();
         g.globalAlpha=.95;g.fillStyle=ink.flash[wall.slot[bi]];
         const dot=Math.max(lay.cell,4*dpr);g.fillRect(bx-dot/2,by-dot/2,dot,dot);g.restore();
-        if(motionOn)busy=true;
+        pulsing=motionOn;
       }
       if(sweep)busy=true;
+      if(checking()&&wall.n){ // the light of the roll call moves on evenly, the program reports in jumps
+        const to=Math.min(s.activeCell+1,wall.n);seenTo=still()||seenTo>to?to:seenTo+(to-seenTo)*(1-Math.exp(-dt/260));
+        if(motionOn)pulsing=true;if(to-seenTo>.5)busy=true;
+      }
     }
   }
   if(motes.length||air.dirty){busy=fly(now)||busy}
-  if(busy)wake();
+  if(busy)wake();else if(pulsing)doze||=setTimeout(()=>{doze=0;wake()},33);
 }
 // Counting: actual sky-coloured squares pop in row by row as the phone is read,
 // with live assembling squares right at the frontier instead of an empty wave.
@@ -718,12 +757,15 @@ function sorting(now){
   }
   if(done)morph=null;
 }
+// Whether a square has a photo from one of these days, or from one of these hours.
+const onDays=(i,a,b)=>!(wall.kind[i]&4)&&Math.floor(wall.end[i]/1440)<=b&&Math.floor(wall.time[i]/1440)>=a;
+const atHours=(i,mask)=>(wall.hrs[i]&mask)!=0;
 function picked(){
   const z=lay.cell;
   for(let i=0;i<wall.n;i++){
     const w=pick(i);if(!(w>0))continue;
     g.globalAlpha=veil*Math.min(1,w);
-    if(w>1||wall.shown[i]==46){g.fillStyle=(w>1?ink.flash:ink.mid)[wall.slot[i]];g.fillRect(wall.x[i],wall.y[i],z,z)}
+    if(w>1.15||wall.shown[i]==46){g.fillStyle=(w>1.15?ink.flash:ink.mid)[wall.slot[i]];g.fillRect(wall.x[i],wall.y[i],z,z)}
     else cell(g,i,wall.x[i],wall.y[i],z,wall.shown[i]);
   }
   g.globalAlpha=1;
@@ -740,7 +782,7 @@ function settle(i){ // the square takes on what the program says about it
   w.shown[i]=m;recell(i);
   const y=w.years[w.of[i]];
   if(m==35)y.here++;else if(was==35)y.here--;
-  if(m==35&&y.here==y.n&&s.phase=="copying"&&y.n>=20)cheer(w.of[i]);
+  if(m==35&&y.here==y.n&&s.phase=="copying"&&y.count>=20)cheer(w.of[i]);
   labelsSoon();
 }
 function cheer(k){
@@ -749,12 +791,18 @@ function cheer(k){
   const li=$("years").children[k];if(li){li.classList.remove("cheer");li.offsetWidth;li.classList.add("cheer")}
   if(y.year>1)callOut(t.yearDone(y.year,num(y.count)),4200);
 }
+function ripple(from){
+  if(still()||!wall||!lay||morph||!(from>=0&&from<wall.n))return;
+  const now=performance.now(),x=wall.x[from],y=wall.y[from],far=Math.max(W,sheet.height);
+  for(let i=0;i<wall.n;i++)if(wall.shown[i]==35)hot.set(i,now+Math.hypot(wall.x[i]-x,wall.y[i]-y)/far*1500);
+  wake();
+}
 // Auto-scroll the wall smoothly toward the active copying row unless the user scrolled manually.
 let userScrollAt=0,lastScrollAt=0;
 const wallBox=$("wall");
 for(const ev of ["wheel","touchstart","pointerdown"])wallBox.addEventListener(ev,()=>{userScrollAt=performance.now()},{passive:true});
 function followCell(idx){
-  if(!wall||!lay||idx<0||idx>=wall.n||!s||s.phase!="copying"||s.pause)return;
+  if(!wall||!lay||idx<0||idx>=wall.n||!s||s.phase!="copying"&&s.phase!="checking"||s.pause)return;
   const now=performance.now();
   if(now-userScrollAt<8000||now-lastScrollAt<750)return;
   const cy=wall.y[idx]/dpr,top=wallBox.scrollTop,vh=wallBox.clientHeight;
@@ -817,7 +865,7 @@ function scanPanel(){
   bar.style.setProperty("--got",f);bar.setAttribute("aria-valuenow",Math.round(f*100));
 }
 // Live transfer telemetry: speed readout, sparkline waveform, byte progress, and active file.
-let speedHist=[],lastSample=0,sparkPeak=0,activeName="",activeSince=0;
+let speedHist=[],lastSample=0,sparkPeak=0;
 function niceCeil(v){
   const mb=v/1048576;
   if(mb<=.5)return Math.max(65536,Math.ceil(v/65536)*65536);
@@ -833,7 +881,7 @@ function drawSpark(){
   const pts=speedHist.length?speedHist:[0];
   const maxVal=Math.max(...pts,sparkPeak*.5,1048576),ceil=niceCeil(maxVal);
   put($("m-hi"),speedStr(ceil));
-  const padT=6*dpr,padB=4*dpr,padR=54*dpr,usableH=h-padT-padB,usableW=Math.max(8*dpr,w-padR);
+  const padT=6*dpr,padB=4*dpr,padR=62*dpr,usableH=h-padT-padB,usableW=Math.max(8*dpr,w-padR);
   // Faint mid guide line
   c.strokeStyle=ink.dark?"rgba(141,152,182,.16)":"rgba(109,120,148,.16)";
   c.lineWidth=Math.max(1,dpr);c.setLineDash([3*dpr,4*dpr]);
@@ -879,7 +927,8 @@ function renderSlot(id,item,idx){
   fb.classList.toggle("live",!item.check&&!item.stalled);
 }
 function meterPanel(){
-  const box=$("meter"),on=s.phase=="copying"&&!s.pause;box.hidden=!on;if(!on)return;
+  const box=$("meter"),proof=s.phase=="checking",on=proof||s.phase=="copying"&&!s.pause;box.hidden=!on;if(!on)return;
+  box.classList.toggle("proof",proof);
   const now=performance.now();
   const raw=s.instSpeed>0?s.instSpeed:(s.checking?0:s.speed);
   const disp=s.speed>1?s.speed:raw;
@@ -888,15 +937,16 @@ function meterPanel(){
   }
   sparkPeak=Math.max(sparkPeak,s.peakSpeed||0,raw,disp);
   const[val,unit]=fmtSpeed(disp);
-  put($("m-val"),val);put($("m-unit"),unit);
+  put($("m-val"),proof&&!(disp>0)?"–":val);put($("m-unit"),unit);
   box.classList.toggle("verifying",!!s.checking);
-  put($("m-tag"),s.checking?t.tagCheck:disp>0?t.tagUsb:t.tagStart);
+  put($("m-tag"),proof?t.tagDisk:s.checking?t.tagCheck:disp>0?t.tagUsb:t.tagStart);
   put($("m-peak"),sparkPeak>1024?t.peakRate(speedStr(sparkPeak)):"");
-  put($("m-eta"),s.speed>1?time(s.left):"");
-  const need=Math.max(1,s.need),bytes=Math.min(s.bytes,need),frac=clamp(bytes/need,0,1);
-  put($("m-bytes"),t.doneBytes(size2(bytes),size2(s.need)));
+  put($("m-eta"),s.speed>1&&s.left>0?time(s.left):"");
+  const need=Math.max(1,proof?s.seenOf||0:s.need),bytes=Math.min(proof?s.seen||0:s.bytes,need),frac=clamp(bytes/need,0,1);
+  put($("m-bytes"),(proof?t.seenBytes:t.doneBytes)(size2(bytes),size2(need)));
   put($("m-pct"),(frac*100).toFixed(frac>=.995?0:1)+"%");
   const bar=$("m-bar");bar.style.setProperty("--got",frac);bar.setAttribute("aria-valuenow",Math.round(frac*100));
+  if(proof){drawSpark();return}
   const list=s.active&&s.active.length?s.active:(s.now?[s.now]:[]);
   renderSlot("ms0",list[0]||null,0);
   renderSlot("ms1",list[1]||null,1);
@@ -940,8 +990,10 @@ function fly(now){
   ag.globalAlpha=1;air.dirty=motes.length>0;
   return motes.length>0;
 }
+let seenTo=0;
+const proving=i=>{const d=seenTo-i;return d<0?0:d<1+lay.cols*.35?1.01+.2*Math.sin(d*.6-performance.now()/180):1};
 function show(f,ms,deep=.8){pick=f;veilTo=deep;clearTimeout(rests);if(ms)rests=setTimeout(rest,ms);wake()}
-function rest(){if(sweep)return;veilTo=0;wake()}
+function rest(){if(sweep)return;if(checking()){pick=proving;veilTo=.86;wake();return}veilTo=0;wake()}
 
 // One day passes over the whole album: every square lights up at its own hour.
 function dayPasses(ms,after){
@@ -969,8 +1021,8 @@ function labels(){
   wall.years.forEach((y,k)=>{
     let li=box.children[k];if(!li){li=made("li");li.append(made("b"),made("span"));box.append(li)}
     li.style.top=lay.rows[k]/dpr-3+"px";put(li.children[0],y.year>1?String(y.year):"");
-    const full=y.here==y.n,got=full?y.count:Math.min(y.count-1,y.here*s.perCell);
-    put(li.children[1],full||!y.here?num(y.count):num(Math.max(0,got))+" / "+num(y.count));li.classList.toggle("full",full);li.classList.toggle("active",k===actY);
+    const full=y.here==y.n,got=full?y.count:s.perCell>1&&s.years[k]?s.years[k].arrived:Math.min(y.count-1,y.here);
+    put(li.children[1],full||!got||got>=y.count?num(y.count):num(got)+" / "+num(y.count));li.classList.toggle("full",full);li.classList.toggle("active",k===actY);
   });
 }
 
@@ -1029,6 +1081,7 @@ function sync(){
     if(target>=0){followCell(target);burstCell(target,delta)}
   }
   if(s.phase=="copying"&&!s.pause&&s.activeCell>=0){followCell(s.activeCell);labelsSoon()}
+  if(checking()){followCell(s.activeCell);if(!veilTo&&!sweep&&held==null)rest()}
   wake();
 }
 
@@ -1043,7 +1096,7 @@ function hold(h){
   if(!wall||!album)return;stopWalk();
   held=h;hourOn(h);$("hours").setAttribute("aria-valuenow",h);
   const line=t.hourTale(t.hour(h),num(album.hours[h]));$("hours").setAttribute("aria-valuetext",line);put($("tale"),line);
-  show(i=>Math.floor(wall.hour[i])==h?1:0,0,.95);
+  show(i=>atHours(i,1<<h)?1:0,0,.95);
 }
 function letGo(){if(held==null)return;held=null;hourOn(null);rest();tell(telling,false)}
 const box=$("hours");
@@ -1056,16 +1109,16 @@ $("play").onclick=()=>{if(sweep)stopWalk();else dayPasses(7000)};
 let stories=[],telling=0,toldAt=0;
 function tales(){
   const a=album;stories=[];telling=0;if(!a||!a.days)return;
-  const on=d=>i=>Math.floor(wall.time[i]/1440)==d&&!(wall.kind[i]&4)?1:0,first=Math.floor(a.first/1440),now=Math.floor((Date.now()/6e4-new Date().getTimezoneOffset())/1440);
+  const on=(d,to=d)=>i=>onDays(i,d,to)?1:0,near=h=>{let m=0;for(let k=h-1;k<h+2;k++)m|=1<<(k+24)%24;return m},first=Math.floor(a.first/1440),now=Math.floor((Date.now()/6e4-new Date().getTimezoneOffset())/1440);
   const add=(text,f)=>stories.push({text,f}),top=a.hours.indexOf(Math.max(...a.hours));
   add(()=>t.sky);
   add(()=>t.first(day(first).trim(),Math.floor((now-first)/365.2425)),on(first));
   if(a.today.length)add(()=>t.today(a.today.slice(0,3).map(x=>[x.year,num(x.count)])),i=>a.today.some(x=>on(x.day)(i)));
   if(a.busiest.count>4)add(()=>t.busiest(day(a.busiest.day),num(a.busiest.count)),on(a.busiest.day));
   if(a.favorites)add(()=>{let n=0;if(wall&&s.perCell==1)for(let i=0;i<wall.n;i++)if(wall.kind[i]&2&&wall.shown[i]==35)n++;return t.love(num(a.favorites),!s.arrived||s.perCell>1?null:n>=a.favorites?a.favorites:num(n))},i=>wall.kind[i]&2?1:0);
-  add(()=>t.peak(t.hour(top)),i=>Math.abs(wall.hour[i]-top-.5)<1.5?1:0);
-  if(a.streak.days>4)add(()=>t.streak(day(a.streak.from),num(a.streak.days)),i=>{const d=Math.floor(wall.time[i]/1440)-a.streak.from;return d>=0&&d<a.streak.days?1:0});
-  if(a.night>9)add(()=>t.night(num(a.night)),i=>wall.hour[i]>=23||wall.hour[i]<5?1:0);
+  add(()=>t.peak(t.hour(top)),i=>atHours(i,near(top))?1:0);
+  if(a.streak.days>4)add(()=>t.streak(day(a.streak.from),num(a.streak.days)),on(a.streak.from,a.streak.from+a.streak.days-1));
+  if(a.night>9)add(()=>t.night(num(a.night)),i=>atHours(i,1<<23|31)?1:0);
   if(a.days>9)add(()=>t.days(num(a.days)));
 }
 function tell(k,light=true){
@@ -1086,12 +1139,15 @@ function cellAt(x,y){
     return c<0||c>=lay.cols||j>=wall.years[k].n?-1:wall.years[k].from+j}
   return-1;
 }
-sheet.addEventListener("pointermove",e=>{
-  const r=sheet.getBoundingClientRect(),x=(e.clientX-r.left)*dpr,y=(e.clientY-r.top)*dpr,i=cellAt(x,y);
+let over=null; // where the pointer rests; what lies under it goes on changing
+function peek(){
+  if(!over)return;
+  const e=over,r=sheet.getBoundingClientRect(),x=(e.clientX-r.left)*dpr,y=(e.clientY-r.top)*dpr,i=cellAt(x,y);
   if(i<0||s.phase=="reading"){loupe.classList.remove("on");return}
-  const near=lay.p/dpr>11,p=loupe.querySelector("p"),m={35:t.k.a,46:t.k.w,111:t.k.o,114:t.k.r,120:t.k.x}[wall.shown[i]],k=wall.kind[i],min=((wall.time[i]%1440)+1440)%1440;
-  const line=[k&4?"":t.part24(Math.floor(wall.hour[i])),k&1?t.video:"",k&2?t.heart:"",m].filter(Boolean).join(lang=="zh"?"，":", ");
-  p.replaceChildren(made("b",k&4?t.noDate:`${day(Math.floor(wall.time[i]/1440))} ${String(Math.floor(min/60)).padStart(2,"0")}:${String(min%60).padStart(2,"0")}`),line);
+  const near=lay.p/dpr>11,some=s.perCell>1,p=loupe.querySelector("p"),m={35:t.k.a,46:t.k.w,111:t.k.o,114:t.k.r,120:t.k.x}[wall.shown[i]],k=wall.kind[i],min=((wall.time[i]%1440)+1440)%1440;
+  const own=wall.years[wall.of[i]],end=i==own.from+own.n-1,from=Math.floor(wall.end[i]/1440),to=Math.floor(wall.time[i]/1440);
+  const line=[some?t.cellOf(num(end?own.count-(own.n-1)*s.perCell:s.perCell)):k&4?"":t.part24(Math.floor(wall.hour[i])),k&1?t.video:"",k&2?t.heart:"",m].filter(Boolean).join(lang=="zh"?"，":", ");
+  p.replaceChildren(made("b",k&4?t.noDate:some?from<to?t.fromTo(day(from),day(to)):day(to):`${day(to)} ${String(Math.floor(min/60)).padStart(2,"0")}:${String(min%60).padStart(2,"0")}`),line);
   loupe.classList.add("on");loupe.classList.toggle("near",near);
   const flip=e.clientX>innerWidth-300;loupe.classList.toggle("flip",flip);
   if(!near){
@@ -1102,8 +1158,10 @@ sheet.addEventListener("pointermove",e=>{
   }
   const wide=loupe.offsetWidth,tall=loupe.offsetHeight,lx=near?(flip?e.clientX-wide-16:e.clientX+16):flip?e.clientX-wide+54:e.clientX-54,ly=near?e.clientY-tall-12:e.clientY-tall-14;
   loupe.style.transform=`translate(${clamp(lx,6,innerWidth-wide-6)}px,${Math.max(6,ly)}px)`;
-});
-sheet.addEventListener("pointerleave",()=>loupe.classList.remove("on"));
+}
+sheet.addEventListener("pointermove",e=>{over={clientX:e.clientX,clientY:e.clientY};peek()});
+sheet.addEventListener("pointerleave",()=>{over=null;loupe.classList.remove("on")});
+$("wall").addEventListener("scroll",peek,{passive:true});
 
 // ---- The phone. It sleeps until it is plugged in, and looks where the photos go.
 const phone=$("phone"),eyes=phone.querySelector(".eyes");
@@ -1221,7 +1279,7 @@ function draw(){
   root.style.setProperty("--dw",busy||s.phase=="checking"?1:0);roll($("head"),head);put($("sub"),sub);$("sub").classList.toggle("warn",!!warn);
   scanPanel();
   meterPanel();
-  document.title=busy?(s.pause?head:`${Math.min(99,Math.floor(100*s.bytes/Math.max(1,s.need)))}% ${t.name}`):s.phase=="done"?head:t.name;
+  document.title=busy?(s.pause?head:`${Math.min(99,Math.floor(100*s.bytes/Math.max(1,s.need)))}% ${t.name}`):s.phase=="checking"?`${Math.min(99,Math.floor(100*(s.seen||0)/Math.max(1,s.seenOf||0)))}% ${t.name}`:s.phase=="done"?head:t.name;
   if(!same($("notes"),JSON.stringify(notes))){
     // What explains a gap is said in full; the rest is one label each, and opens on a click.
     const full=notes.filter(n=>!n[2]).map(([k,x])=>{const l=made("li",x,k?"":"plain");if(k){l.prepend(made("i","","m "+k));lit(l,k)}return l}),more=notes.filter(n=>n[2]);
@@ -1233,7 +1291,7 @@ function draw(){
   }
   // Quiet guidance: lock-screen & power tips, completion bell, or a way to say thanks.
   const thanks=Date.now()-thanked<9000,late=(h=>h>=22||h<5)(new Date().getHours());
-  const aside=busy?(s.pause?["kept"]:["away",late&&s.left>300,bell,tipsOpen]):(s.phase=="ready"&&s.todo>0?["tips",tipsOpen]:s.support&&s.complete&&!sweep?["give",thanks]:[]);
+  const aside=busy?(s.pause?["kept"]:["away",late&&s.left>300,bell,tipsOpen]):(s.phase=="ready"&&s.todo>0?["tips",tipsOpen]:s.support&&s.complete&&!sweep&&s.phase!="checking"?["give",thanks]:[]);
   if(!same($("aside"),lang+aside.join())){
     const e=$("aside");e.replaceChildren();
     const sw=()=>{const b=made("button",t.bell,"bell");b.setAttribute("role","switch");b.setAttribute("aria-checked",bell);b.onclick=()=>{bell=!bell;if(bell){try{sound||=new AudioContext;ring([[1318.5,0]]);navigator.locks?.request("bell",()=>new Promise(()=>{}))}catch{}}draw();$("aside").querySelector(".bell")?.focus()};return b};
@@ -1244,7 +1302,7 @@ function draw(){
     if(aside[0]=="give"){if(thanks)e.append(t.thanks);else{const w=made("span",t.give[0]),b=made("button","","link");b.append(heart(),t.support);b.onclick=support;w.append(b,t.give[1]);e.append(w)}}
   }
   renderTips();
-  const sup=$("support");sup.hidden=!s.support||busy||s.complete;if(!same(sup,lang)){sup.replaceChildren(heart(),t.support)}
+  const sup=$("support");sup.hidden=!s.support||busy||s.complete||s.phase=="checking";if(!same(sup,lang)){sup.replaceChildren(heart(),t.support)}
   if(!same($("acts"),JSON.stringify(buttons)))$("acts").replaceChildren(...buttons.map(b=>{const e=made("button",b.label,b.main&&"main");e.onclick=()=>b.what=="keep"?wall&&album&&keep():act(b.what);return e}));
   const where=s.dest&&!meet?[t.to,s.dest,s.free>=0?t.free(size(s.free)):"",s.oneDrive?t.one:"",!["copying","checking"].includes(s.phase)&&!s.demo?t.choose:""]:[];
   if(!same($("where"),JSON.stringify(where))){
@@ -1266,27 +1324,63 @@ function draw(){
   sync();
   if(!$("day").hidden&&held==null&&!sweep){const x=stories[telling];if(!$("tale").textContent||x&&$("tale").textContent!==x.text())tell(telling,false)}
   if(s0!=s.phase+!!s.pause){if(s.pause){called=0;$("call").replaceChildren()}moved(s0,s.phase)}
-  s0=s.phase+!!s.pause;ask=busy;
+  s0=s.phase+!!s.pause;ask=busy||!!s.again;milestones();peek();
 }
 let s0="";
+const say=(lines,keep)=>{called=0;callOut(lines,keep)};
 function moved(was,now){ // the few moments worth marking
-  if(!was.startsWith("copying")&&now=="copying"){speedHist=[];sparkPeak=0;lastSample=0;activeName="";activeSince=0}
+  const ended=now=="done"&&/^(copying|reading)/.test(was);
+  if(now=="copying"&&!was.startsWith("copying")||now=="checking"){speedHist=[];sparkPeak=0;lastSample=0;seenTo=0}
+  if(now=="copying"&&!s.pause){
+    if(was=="copyingtrue"){hop();say(t.rejoin,3200);ripple(s.activeCell)}
+    else if(was=="readingfalse"){say(t.more(num(waiting())),5000);noted=null}
+    else{hop();say(t.begin,1600);noted=null}
+  }
+  if(was=="copyingfalse"&&now=="ready"&&!s.error)say(t.halt,4200);
   if(was.startsWith("done")){owed=0;stopWalk();called=0;$("call").replaceChildren()}
-  if(was.startsWith("copying")&&now=="done"){
+  if(ended){
     called=0;$("call").replaceChildren();
     if(bell)ring([[659.3,0],[987.8,.22],[1318.5,.44]]);
-    if(s.complete){const now=performance.now();owed=document.hidden||now-touched>6e4?now:0;if(!document.hidden)later(finale,1100)}
-    else later(()=>show(i=>wall.shown[i]!=35?1.2:0,3200,.85),900);
+    const settled=was.startsWith("reading")?1800:0; // after counting again the wall is still being laid out
+    if(s.complete){const now=performance.now();owed=document.hidden||now-touched>6e4?now:0;if(!document.hidden)later(finale,1100+settled)}
+    else later(()=>show(i=>wall.shown[i]!=35?1.2:0,3200,.85),900+settled);
   }
-  if(was=="checkingfalse"&&now!="checking"&&!s.changed&&s.found>=s.files&&s.files){callOut(t.checked,6000);bloom()}
+  if(was.startsWith("checking")&&now!="checking"){
+    rest();
+    if(!s.changed&&!s.error&&s.found>=s.files&&s.files){callOut(t.checked,6000);hop();bloom()}
+  }
   if(now=="ready"&&was=="readingfalse")hop();
+}
+// On a long way the milestones are called out: every quarter with a wave over
+// the wall, and round numbers in between.
+let noted=null;
+function milestones(){
+  if(s.phase!="copying"||s.pause||s.total<200)return;
+  const quarter=Math.floor(4*s.arrived/s.total),step=s.total>=1e5?1e4:s.total>=1e4?2e3:s.total>=2e3?500:1e9,round=Math.floor(s.arrived/step);
+  if(!noted||noted.album!=s.album){noted={album:s.album,quarter,round};return}
+  if(quarter>noted.quarter&&quarter<4&&waiting()){say(t.mile(quarter,num(s.arrived)),5200);hop();ripple(s.activeCell)}
+  else if(round>noted.round&&quarter<4){say(t.nth(num(round*step)),3600);hop()}
+  noted.quarter=quarter;noted.round=round;
 }
 // Everything is here: a day passes over the album, then the whole wall lights up.
 // Whoever was away or asleep when it finished gets to see it on coming back.
 let owed=0,touched=performance.now();
 const allIn=()=>s&&s.complete&&s.phase=="done";
 function finale(){if(!allIn())return;hop();dayPasses(6200,()=>{if(!allIn())return;bloom();hop();callOut(t.allHere,9000);draw()})}
-function back(){const now=performance.now();touched=now;if(owed&&!document.hidden&&!sweep&&(now-owed>2e4||!wall)){owed=0;later(finale,500)}}
+// Whoever comes back after a while is shown what arrived in the meantime.
+let lastHere=null;
+function back(){
+  if(document.hidden||!s)return;
+  const now=performance.now(),gone=lastHere?now-lastHere.at:0,n=lastHere?s.arrived-lastHere.arrived:0;
+  let wait=500;
+  if(gone>6e5&&n>0&&!sweep&&(s.phase=="copying"||s.phase=="done")){
+    say(t.whileAway(gone,num(n)),7000);wait=4600;
+    if(wall&&!morph&&wall.id==lastHere.id){const before=lastHere.shown;show(i=>wall.shown[i]==35&&before[i]!=35?1.2:0,4000,.85)}
+  }
+  if(!lastHere||now-lastHere.at>1500||gone>6e5)lastHere={at:now,arrived:s.arrived,id:wall&&wall.id,shown:wall&&wall.shown.slice()};else lastHere.at=now;
+  touched=now;
+  if(owed&&!sweep&&(now-owed>2e4||!wall||wait>500)){owed=0;later(finale,wait)}
+}
 for(const what of ["pointermove","pointerdown","keydown"])addEventListener(what,back);
 function lit(e,k){ // point at a kind to find its squares on the wall
   const m={a:35,w:46,o:111,r:114,x:120}[k];
@@ -1301,7 +1395,7 @@ new ResizeObserver(()=>{const w=innerWidth*1e4+innerHeight,slide=w==seen&&(!s||s
 addEventListener("resize",()=>{measure();drawSpark();wake()});
 night.addEventListener("change",()=>{dress();if(wall){place();wake()}drawSpark()});
 setInterval(()=>{if(!document.hidden)dress()},9e5);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){while(motes.length){const i=motes.pop().i;if(i>=0)settle(i)}wake();drawSpark();if(owed){owed=0;later(finale,700)}}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){while(motes.length){const i=motes.pop().i;if(i>=0)settle(i)}wake();drawSpark();if(owed)owed=Math.min(owed,performance.now()-2e4-1);back()}});
 addEventListener("keydown",e=>{if(e.key=="Escape")stopWalk()});
 addEventListener("beforeunload",e=>{if(ask)e.preventDefault()});
 addEventListener("pagehide",()=>navigator.sendBeacon(`/do/bye${query}`));

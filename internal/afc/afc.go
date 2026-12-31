@@ -24,6 +24,7 @@ const (
 	opFileInfo  = 0x0a
 	opFileOpen  = 0x0d
 	opFileRead  = 0x0f
+	opFileSeek  = 0x11
 	opFileClose = 0x14
 	modeRead    = 1
 )
@@ -191,6 +192,38 @@ func (f *File) Next() ([]byte, error) {
 		return nil, io.EOF
 	}
 	return payload, nil
+}
+
+// Skip moves to a position counted from the start of the file, so that a long
+// video can go on where a dropped connection left it.
+func (f *File) Skip(to int64) error {
+	var head [24]byte // the middle eight bytes say "from the start"
+	binary.LittleEndian.PutUint64(head[0:], f.handle)
+	binary.LittleEndian.PutUint64(head[16:], uint64(to))
+	_, _, err := f.c.call(opFileSeek, head[:])
+	return err
+}
+
+// ReadAt fills b from a position in the file. It returns less, and io.EOF, only
+// where the file ends.
+func (f *File) ReadAt(b []byte, off int64) (n int, err error) {
+	if err := f.Skip(off); err != nil {
+		return 0, err
+	}
+	for n < len(b) {
+		var head [16]byte
+		binary.LittleEndian.PutUint64(head[0:], f.handle)
+		binary.LittleEndian.PutUint64(head[8:], uint64(min(len(b)-n, ChunkSize)))
+		_, payload, err := f.c.call(opFileRead, head[:])
+		if err != nil {
+			return n, err
+		}
+		if len(payload) == 0 {
+			return n, io.EOF
+		}
+		n += copy(b[n:], payload)
+	}
+	return n, nil
 }
 
 func (f *File) Close() error {

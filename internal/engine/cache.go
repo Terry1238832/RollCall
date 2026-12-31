@@ -13,10 +13,11 @@ import (
 	"rollcall/internal/afc"
 	"rollcall/internal/library"
 	"rollcall/internal/phone"
-	"rollcall/internal/win"
 )
 
-const scanCacheVersion = 1
+// Version 1, written by RollCall 0.2, could hold the sizes and dates of other
+// photos that used to have the same names. It must not be read.
+const scanCacheVersion = 2
 
 type dbStamp struct {
 	Size    int64 `json:"size"`
@@ -55,6 +56,7 @@ type scanCache struct {
 	Version int           `json:"v"`
 	SavedAt int64         `json:"at"`
 	Stamp   dbStamp       `json:"stamp"`
+	Sum     string        `json:"sum"`
 	Known   bool          `json:"known"`
 	Shared  int           `json:"shared"`
 	Sent    int           `json:"sent"`
@@ -62,13 +64,12 @@ type scanCache struct {
 	Photos  []cachedPhoto `json:"photos"`
 }
 
-func scanCachePath(root, udid string) string {
+func scanCachePath(dir, udid string) string {
 	id := sha256.Sum256([]byte(udid))
-	return filepath.Join(root, notes, fmt.Sprintf("%x.scan.gz", id[:6]))
+	return filepath.Join(dir, fmt.Sprintf("%x.scan.gz", id[:6]))
 }
 
-// phoneDBStamp reads the size and modification time of the phone's Photos.sqlite
-// and its WAL file in two fast Stat RPCs (~20 ms).
+// phoneDBStamp tells whether the album database changed, without reading it.
 func phoneDBStamp(ph *phone.Phone) (dbStamp, error) {
 	c, err := ph.Dial()
 	if err != nil {
@@ -80,7 +81,7 @@ func phoneDBStamp(ph *phone.Phone) (dbStamp, error) {
 
 func connDBStamp(c *afc.Conn) (dbStamp, error) {
 	var st dbStamp
-	info, err := c.Stat("/PhotoData/Photos.sqlite")
+	info, err := c.Stat(albumFile)
 	if err != nil {
 		if errors.Is(err, afc.ErrNotFound) {
 			return st, nil
@@ -88,7 +89,7 @@ func connDBStamp(c *afc.Conn) (dbStamp, error) {
 		return st, err
 	}
 	st.Size, st.Mod = info.Size, info.Modified.UnixNano()
-	if wal, err := c.Stat("/PhotoData/Photos.sqlite-wal"); err == nil {
+	if wal, err := c.Stat(albumFile + "-wal"); err == nil {
 		st.WalSize, st.WalMod = wal.Size, wal.Modified.UnixNano()
 	} else if afc.IsConnError(err) {
 		return st, err
@@ -96,22 +97,18 @@ func connDBStamp(c *afc.Conn) (dbStamp, error) {
 	return st, nil
 }
 
-func saveScanCache(root, udid string, p *plan) error {
-	if root == "" || udid == "" || p == nil || !p.known {
+// saveScanCache keeps a count for the next start. dir is the app's own folder:
+// counting alone must not create anything where the photos will go.
+func saveScanCache(dir, udid string, p *plan) error {
+	if dir == "" || udid == "" || p == nil || !p.known {
 		return nil
 	}
-	path := scanCachePath(root, udid)
-	dir := filepath.Dir(path)
-	if _, err := os.Stat(dir); err != nil {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		win.Hide(dir)
-	}
+	path := scanCachePath(dir, udid)
 	sc := scanCache{
 		Version: scanCacheVersion,
 		SavedAt: time.Now().Unix(),
 		Stamp:   p.stamp,
+		Sum:     p.sum,
 		Known:   p.known,
 		Shared:  p.shared,
 		Sent:    p.sent,
@@ -177,35 +174,36 @@ func saveScanCache(root, udid string, p *plan) error {
 	return os.Rename(tmp, path)
 }
 
-func loadScanCache(root, udid string) (*plan, time.Time, bool) {
-	if root == "" || udid == "" {
-		return nil, time.Time{}, false
+func loadScanCache(dir, udid string) *plan {
+	if dir == "" || udid == "" {
+		return nil
 	}
-	f, err := os.Open(scanCachePath(root, udid))
+	f, err := os.Open(scanCachePath(dir, udid))
 	if err != nil {
-		return nil, time.Time{}, false
+		return nil
 	}
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return nil, time.Time{}, false
+		return nil
 	}
 	defer gz.Close()
 	var sc scanCache
 	if err := json.NewDecoder(gz).Decode(&sc); err != nil || sc.Version != scanCacheVersion || !sc.Known {
-		return nil, time.Time{}, false
+		return nil
 	}
 	p := &plan{
 		known:  sc.Known,
 		shared: sc.Shared,
 		sent:   sc.Sent,
 		stamp:  sc.Stamp,
+		sum:    sc.Sum,
 		items:  make([]item, len(sc.Items)),
 		photos: make([]photo, len(sc.Photos)),
 	}
 	for i, ci := range sc.Items {
 		if ci.Phone == "" || ci.Base == "" || ci.Owner < -1 || ci.Owner >= len(sc.Photos) {
-			return nil, time.Time{}, false
+			return nil
 		}
 		var mod, made time.Time
 		if ci.Mod != 0 {
@@ -227,7 +225,7 @@ func loadScanCache(root, udid string) (*plan, time.Time, bool) {
 	for i, cp := range sc.Photos {
 		for _, fi := range cp.Files {
 			if fi < 0 || fi >= len(sc.Items) {
-				return nil, time.Time{}, false
+				return nil
 			}
 		}
 		var taken time.Time
@@ -254,5 +252,6 @@ func loadScanCache(root, udid string) (*plan, time.Time, bool) {
 		}
 	}
 	p.lay()
-	return p, time.Unix(sc.SavedAt, 0), true
+	p.saved = time.Unix(sc.SavedAt, 0)
+	return p
 }

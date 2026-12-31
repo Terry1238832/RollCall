@@ -11,11 +11,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"rollcall/internal/afc"
 	"rollcall/internal/phone"
+	"rollcall/internal/win"
 )
 
 // localError is a problem on this computer. Trying the next photo won't help.
@@ -29,8 +31,8 @@ var (
 	errStopped  = errors.New("stopped")
 )
 
-// hashFile reads a file from this computer. seen may be nil.
-func hashFile(ctx context.Context, name string, seen *atomic.Int64) (string, error) {
+// hashFile reads a file from this computer and adds what it has read to seen.
+func hashFile(ctx context.Context, name string, seen ...*atomic.Int64) (string, error) {
 	f, err := os.Open(name)
 	if err != nil {
 		return "", err
@@ -44,8 +46,8 @@ func hashFile(ctx context.Context, name string, seen *atomic.Int64) (string, err
 		}
 		n, err := f.Read(buf)
 		h.Write(buf[:n])
-		if seen != nil {
-			seen.Add(int64(n))
+		for _, s := range seen {
+			s.Add(int64(n))
 		}
 		if err == io.EOF {
 			return hex.EncodeToString(h.Sum(nil)), nil
@@ -56,12 +58,29 @@ func hashFile(ctx context.Context, name string, seen *atomic.Int64) (string, err
 	}
 }
 
-// copyOne brings one file over. It only counts once the bytes read back from
-// this computer's disk are the bytes the phone sent.
-func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i, retry int) (err error) {
-	it := &e.plan.items[i]
+// drop forgets a file that did not make it. After a success there is nothing left to drop.
+func (e *Engine) drop(f *flight) {
+	e.mu.Lock()
+	delete(e.flights, f)
+	e.mu.Unlock()
+	if f.out != nil {
+		f.out.Close()
+		patiently(func() error { return os.Remove(f.part) })
+		f.out = nil
+		e.bytes.Add(-f.got.Load())
+	}
+	f.got.Store(0)
+	f.back.Store(0)
+	f.check.Store(false)
+}
+
+// copyOne brings one file over, or the rest of it after the cable was out. It
+// only counts once the bytes read back from this computer's disk are the bytes
+// the phone sent.
+func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, f *flight) error {
+	it := &e.plan.items[f.item]
 	target := filepath.Join(root, filepath.FromSlash(it.rel))
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := patiently(func() error { return os.MkdirAll(filepath.Dir(target), 0o755) }); err != nil {
 		return localError{err}
 	}
 	info, err := c.Stat("/" + it.phone)
@@ -78,30 +97,30 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i, retry
 			in.Close()
 		}
 	}()
-	part := target + ".part"
-	out, err := os.Create(part)
-	if err != nil {
-		return localError{err}
-	}
-	fly := &flight{item: i, retry: retry}
-	fly.lastAt.Store(time.Now().UnixMilli())
-	e.mu.Lock()
-	e.flights[fly] = true
-	e.mu.Unlock()
-	defer func() {
-		e.mu.Lock()
-		delete(e.flights, fly)
-		e.mu.Unlock()
-	}()
-	var got int64
-	defer func() {
-		if err != nil {
-			out.Close()
-			os.Remove(part)
-			e.bytes.Add(-got)
+	if f.out != nil {
+		same := info.Size == f.size && info.Modified.UnixNano() == f.mod
+		if same {
+			err = in.Skip(f.got.Load())
+			if afc.IsConnError(err) {
+				return err
+			}
 		}
-	}()
-	h := sha256.New()
+		if !same || err != nil {
+			e.drop(f) // from the start, then
+		}
+	}
+	if f.out == nil {
+		f.part = target + ".part"
+		if err := patiently(func() (err error) { f.out, err = os.Create(f.part); return err }); err != nil {
+			f.out = nil
+			return localError{err}
+		}
+		f.size, f.mod, f.sum = info.Size, info.Modified.UnixNano(), sha256.New()
+		f.lastAt.Store(time.Now().UnixMilli())
+		e.mu.Lock()
+		e.flights[f] = true
+		e.mu.Unlock()
+	}
 	for {
 		if ctx.Err() != nil {
 			return errStopped
@@ -113,72 +132,93 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i, retry
 		if err != nil {
 			return err
 		}
-		if _, err := out.Write(data); err != nil {
+		if _, err := f.out.Write(data); err != nil {
 			return localError{err}
 		}
-		h.Write(data)
-		got += int64(len(data))
-		fly.got.Store(got)
-		fly.lastAt.Store(time.Now().UnixMilli())
+		f.sum.Write(data)
+		f.got.Add(int64(len(data)))
+		f.lastAt.Store(time.Now().UnixMilli())
 		e.bytes.Add(int64(len(data)))
 	}
 	inClosed = true
 	if err := in.Close(); afc.IsConnError(err) {
 		return err
 	}
-	if got != info.Size {
+	// This also catches a phone that says it went on in the middle and did not.
+	if f.got.Load() != info.Size {
 		return errShort
 	}
-	fly.check.Store(true)
-	fly.lastAt.Store(time.Now().UnixMilli())
-	if err := out.Sync(); err != nil {
+	f.check.Store(true)
+	f.lastAt.Store(time.Now().UnixMilli())
+	if err := f.out.Sync(); err != nil {
 		return localError{err}
 	}
-	if err := out.Close(); err != nil {
+	if err := f.out.Close(); err != nil {
 		return localError{err}
 	}
-	sum := hex.EncodeToString(h.Sum(nil))
-	back, err := hashFile(ctx, part, &fly.back)
-	if err != nil {
-		if errors.Is(err, errStopped) {
-			return err
+	sum := hex.EncodeToString(f.sum.Sum(nil))
+	var back string
+	if err := patiently(func() (err error) {
+		f.back.Store(0)
+		if back, err = hashFile(ctx, f.part, &f.back); errors.Is(err, errStopped) {
+			return nil
 		}
+		return err
+	}); err != nil {
 		return localError{err}
+	}
+	if ctx.Err() != nil {
+		return errStopped
 	}
 	if back != sum {
 		return errMismatch
 	}
 	when := e.plan.taken(it)
 	if when.Unix() > 0 {
-		os.Chtimes(part, when, when)
+		os.Chtimes(f.part, when, when)
 	}
 	rel := it.rel
 	for n := 2; ; n++ {
 		target = filepath.Join(root, filepath.FromSlash(rel))
-		if _, err := os.Lstat(target); err != nil {
-			if os.IsNotExist(err) {
-				if err := os.Rename(part, target); err != nil {
-					return localError{err}
-				}
+		_, err := os.Lstat(target)
+		if os.IsNotExist(err) {
+			// While this waits for a virus scanner somebody else may take the
+			// name. Then it is treated like any other file that was there before.
+			if err = patiently(func() error { return win.Move(f.part, target) }); err == nil {
 				break
 			}
+			if os.IsExist(err) {
+				err = nil
+			}
+		}
+		if err != nil {
 			return localError{err}
 		}
-		if there, err := hashFile(ctx, target, nil); err == nil && there == sum {
-			os.Remove(part) // already here from an earlier run
+		if there, err := hashFile(ctx, target); err == nil && there == sum {
+			os.Remove(f.part) // already here from an earlier run
 			break
+		} else if errors.Is(err, errStopped) {
+			return err
 		}
 		rel = fmt.Sprintf("%s (%d)%s", stem(it.rel), n, path.Ext(it.rel))
 	}
+	f.out = nil
 	if err := e.manifest.add(record{Phone: it.phone, Size: info.Size, Mod: info.Modified.UnixNano(), Rel: rel, SHA: sum}); err != nil {
+		e.bytes.Add(-f.got.Load()) // it is copied again, and recognised then
 		return localError{err}
 	}
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	if it.size != info.Size || !it.mod.Equal(info.Modified) {
+		e.moved = true // the phone changed it after the count
+	}
 	it.rel, it.size, it.mod, it.hash, it.state, it.why = rel, info.Size, info.Modified, sum, arrived, ""
 	if it.owner >= 0 && it.owner < len(e.plan.groupOf) {
+		if ph := &e.plan.photos[it.owner]; strings.EqualFold(ph.Path(), it.phone) {
+			ph.small = it.size < ph.OriginalSize
+		}
 		e.lastCell.Store(int32(e.plan.groupOf[it.owner]))
 	}
-	e.mu.Unlock()
 	return nil
 }
 
@@ -233,48 +273,62 @@ func (e *Engine) redial(ctx context.Context) (*afc.Conn, error) {
 	}
 }
 
-func (e *Engine) worker(ctx context.Context, root string, queue <-chan int) error {
-	var c *afc.Conn
-	defer func() {
-		if c != nil {
-			c.Close()
-		}
-	}()
+// worker copies what comes out of the queue. It hands back its connection, if
+// it still has one, for the last question to the phone: after a few hours the
+// phone is locked and may not accept a new one.
+func (e *Engine) worker(ctx context.Context, root string, queue <-chan int) (c *afc.Conn, err error) {
 	for i := range queue {
-		broken, tries := 0, 0
-		for {
-			if ctx.Err() != nil {
-				return errStopped
-			}
-			if c == nil {
-				var err error
-				if c, err = e.redial(ctx); err != nil {
-					return err
-				}
-			}
-			err := e.copyOne(ctx, c, root, i, tries+broken)
-			if err == nil {
-				break
-			}
-			var local localError
-			if errors.Is(err, errStopped) || errors.As(err, &local) {
-				return err
-			}
-			if afc.IsConnError(err) && !errors.Is(err, errShort) && !errors.Is(err, errMismatch) {
-				c.Close()
-				c = nil
-				broken++
-			} else {
-				tries++
-			}
-			if tries >= 3 || broken >= 6 {
-				log.Printf("%s: %v", e.plan.items[i].phone, err)
-				e.mu.Lock()
-				e.plan.items[i].state, e.plan.items[i].why = failed, reason(err)
-				e.mu.Unlock()
-				break
-			}
+		if err = e.bring(ctx, &c, root, i); err != nil {
+			break
 		}
 	}
-	return nil
+	return c, err
+}
+
+// bring sees one file through, over as many connections as it takes. It only
+// returns an error when the whole export cannot go on.
+func (e *Engine) bring(ctx context.Context, conn **afc.Conn, root string, i int) error {
+	f := &flight{item: i}
+	defer e.drop(f)
+	broken, tries := 0, 0
+	for {
+		if ctx.Err() != nil {
+			return errStopped
+		}
+		if *conn == nil {
+			c, err := e.redial(ctx)
+			if err != nil {
+				return err
+			}
+			*conn = c
+		}
+		f.retry.Store(int32(tries + broken))
+		had := f.got.Load()
+		err := e.copyOne(ctx, *conn, root, f)
+		if err == nil {
+			return nil
+		}
+		var local localError
+		if errors.Is(err, errStopped) || errors.As(err, &local) {
+			return err
+		}
+		if afc.IsConnError(err) && !errors.Is(err, errShort) && !errors.Is(err, errMismatch) {
+			(*conn).Close()
+			*conn = nil
+			if f.got.Load() > had {
+				broken = 0 // a long video on a bad cable still gets there, piece by piece
+			}
+			broken++
+		} else {
+			e.drop(f)
+			tries++
+		}
+		if tries >= 3 || broken >= 6 {
+			log.Printf("%s: %v", e.plan.items[i].phone, err)
+			e.mu.Lock()
+			e.plan.items[i].state, e.plan.items[i].why = failed, reason(err)
+			e.mu.Unlock()
+			return nil
+		}
+	}
 }

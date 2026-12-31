@@ -2,11 +2,15 @@ package engine
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
+	"io"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +25,7 @@ type rig struct {
 	phone *mock.Phone
 	rows  []mock.Row
 	root  string
+	cache string
 }
 
 func newRig(t *testing.T) *rig {
@@ -30,7 +35,7 @@ func newRig(t *testing.T) *rig {
 	}
 	t.Cleanup(p.Close)
 	t.Setenv("USBMUXD_SOCKET_ADDRESS", p.Address())
-	return &rig{T: t, phone: p, root: t.TempDir()}
+	return &rig{T: t, phone: p, root: t.TempDir(), cache: t.TempDir()}
 }
 
 // album adds an album entry whose original is on the phone.
@@ -52,7 +57,7 @@ func (r *rig) save() {
 func (r *rig) start() *Engine {
 	r.Helper()
 	e := New(r.root)
-	e.Poll, e.Timeout = 20*time.Millisecond, 5*time.Second
+	e.Poll, e.Timeout, e.Cache = 20*time.Millisecond, 5*time.Second, r.cache
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	e.Run(ctx)
@@ -502,70 +507,390 @@ func TestScanReportsStagesAndClearsWhenReady(t *testing.T) {
 	}
 }
 
-func TestScanCacheInstantResumeAndStaleGuard(t *testing.T) {
-	r := newRig(t)
-	many(r, 6)
-	e := r.start()
-	if s := e.State(); s.Cached || s.Total != 6 {
-		t.Fatalf("first run should not be cached: %+v", s)
-	}
-	openedBefore := r.phone.Opened["PhotoData/Photos.sqlite"]
-
-	// Second launch with unchanged DB hits the scan cache without re-reading Photos.sqlite.
-	e2 := r.start()
-	if s := e2.State(); !s.Cached || s.Stale || s.Total != 6 {
-		t.Fatalf("second run should hit fresh cache: %+v", s)
-	}
-	if r.phone.Opened["PhotoData/Photos.sqlite"] != openedBefore {
-		t.Fatalf("expected cache hit without re-reading Photos.sqlite")
-	}
-
-	// Simulate the phone's album changing while there are still uncopied photos:
-	// cache still loads immediately to resume, but marks Stale and refuses Complete.
-	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
-	r.save()
-	e3 := r.start()
-	if s := e3.State(); !s.Cached || !s.Stale || s.Total != 6 {
-		t.Fatalf("expected stale cache resume: %+v", s)
-	}
-	doneStale := r.copied(e3)
-	if doneStale.Complete || !doneStale.Stale || doneStale.Arrived != 6 {
-		t.Fatalf("stale cache must never claim complete: %+v", doneStale)
-	}
-	if rep, _ := os.ReadFile(e3.ReportFile()); strings.Contains(string(rep), "全部到齐：") {
-		t.Fatalf("stale report must not claim all here:\n%s", rep)
-	}
-
-	// Explicit recount (NoCache) discovers the 7th photo and reaches Complete.
-	e4 := New(r.root)
-	e4.Poll, e4.Timeout, e4.NoCache = 20*time.Millisecond, 5*time.Second, true
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	e4.Run(ctx)
-	if s := e4.State(); s.Cached || s.Stale || s.Total != 7 || s.Arrived != 6 {
-		t.Fatalf("fresh recount state: %+v", s)
-	}
-	r.want(r.copied(e4), 7, 7, 0, 0, 0, true)
+// fewIsMany makes a handful of files count as a lot left to copy.
+func fewIsMany(t *testing.T) {
+	was := manyLeft
+	manyLeft = 3
+	t.Cleanup(func() { manyLeft = was })
 }
 
-func TestManifestSkipsStatWhenUpgradingWithoutScanCache(t *testing.T) {
+func TestGoesOnWithTheLastCount(t *testing.T) {
 	r := newRig(t)
-	many(r, 8)
-	e := r.start()
-	r.want(r.copied(e), 8, 8, 0, 0, 0, true)
-
-	// Delete only .scan.gz (simulating upgrading from v0.2.1 where only .jsonl exists).
-	os.Remove(scanCachePath(e.Folder(), e.phone.UDID))
-
-	e2 := r.start()
-	s := e2.State()
-	r.want(s, 8, 8, 0, 0, 0, true)
-	if s.Cached {
-		t.Fatal("expected fresh scan when .scan.gz was removed")
+	many(r, 6)
+	if s := r.start().State(); s.Cached || s.Total != 6 {
+		t.Fatalf("first run should not be cached: %+v", s)
 	}
-	// Fresh scan must have written .scan.gz so the next launch is instant.
-	if _, err := os.Stat(scanCachePath(e2.Folder(), e2.phone.UDID)); err != nil {
-		t.Fatalf("expected scan cache to be saved: %v", err)
+	read := func() int { return r.phone.Opened["PhotoData/Photos.sqlite"] }
+	before := read()
+	if s := r.start().State(); !s.Cached || s.Stale || s.Total != 6 || read() != before {
+		t.Fatalf("the album did not change, no need to read it: %+v", s)
+	}
+
+	// The album changed and little is left: it is simply counted again.
+	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+	r.save()
+	if s := r.start().State(); s.Cached || s.Stale || s.Total != 7 {
+		t.Fatalf("should have counted again: %+v", s)
+	}
+}
+
+func TestExportFromAnOldCountEndsWithANewOne(t *testing.T) {
+	fewIsMany(t)
+	r := newRig(t)
+	many(r, 6)
+	r.start()
+	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+	r.save()
+	e := r.start()
+	if s := e.State(); !s.Cached || !s.Stale || s.Total != 6 || s.Complete {
+		t.Fatalf("should go on at once: %+v", s)
+	}
+	s := r.copied(e) // brings the six, counts, and brings the seventh
+	r.want(s, 7, 7, 0, 0, 0, true)
+	if s.Stale || s.Again || s.Phase != "done" {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestOldCountNeverSaysComplete(t *testing.T) {
+	fewIsMany(t)
+	r := newRig(t)
+	many(r, 6)
+	r.start()
+	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+	r.save()
+	e := r.start()
+	r.phone.LeaveOn = "PhotoData/Photos.sqlite" // gone when it is to be counted again
+	s := r.copied(e)
+	if s.Complete || !s.Stale || s.Total != 6 || s.Arrived != 6 || s.Phase != "done" {
+		t.Fatalf("%+v", s)
+	}
+	if text, _ := os.ReadFile(e.ReportFile()); strings.Contains(string(text), "全部到齐：") || !strings.Contains(string(text), "上次点到的 6 张") {
+		t.Fatalf("report: %s", text)
+	}
+}
+
+func TestAlbumThatChangesWhileItIsReadProvesNothing(t *testing.T) {
+	r := newRig(t)
+	many(r, 4)
+	r.phone.Restless = 1 << 30
+	s := r.copied(r.start())
+	r.want(s, 4, 4, 0, 0, 0, false)
+	if !s.Stale {
+		t.Fatalf("%+v", s)
+	}
+	r.phone.Restless = 1 // once is no problem: it is read again
+	r.want(r.start().State(), 4, 4, 0, 0, 0, true)
+}
+
+// A phone on a charger looks through its photos and writes to the database all
+// the time. That alone is no reason to doubt the count.
+func TestBusyPhoneIsNotANewAlbum(t *testing.T) {
+	for _, journal := range []bool{false, true} {
+		r := newRig(t)
+		r.phone.Journal = journal
+		many(r, 300)
+		e := r.start()
+		r.want(e.State(), 300, 0, 0, 0, 0, false)
+		r.save() // the same photos in a file that changed
+		asked := r.phone.Asked
+		s := r.copied(e)
+		r.want(s, 300, 300, 0, 0, 0, true)
+		if n := r.phone.Asked - asked; s.Stale || n > 350 { // once per photo while copying, and the database
+			t.Fatalf("counted again, %d questions: %+v", n, s)
+		}
+		r.save()
+		s = r.start().State()
+		r.want(s, 300, 300, 0, 0, 0, true)
+		if !s.Cached || s.Stale {
+			t.Fatalf("the album is the same: %+v", s)
+		}
+		r.rows[7].Trashed = true // and now it is not
+		r.save()
+		if s = r.start().State(); s.Cached || s.Total != 299 {
+			t.Fatalf("%+v", s)
+		}
+	}
+}
+
+// Someone pulls the cable while the window has its last look at the album.
+func TestUnpluggedDuringTheLastLook(t *testing.T) {
+	r := newRig(t)
+	many(r, 200)
+	e := r.start()
+	r.save()
+	r.phone.LeaveOn = "PhotoData/Photos.sqlite"
+	began := time.Now()
+	s := r.copied(e)
+	if took := time.Since(began); took > 12*time.Second {
+		t.Fatalf("it took %v to give up", took)
+	}
+	if s.Phase != "done" || s.Complete || !s.Stale || s.Arrived != 200 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestSecondCountOnlyAsksAboutWhatIsNew(t *testing.T) {
+	r := newRig(t)
+	many(r, 80)
+	r.copied(r.start())
+	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+	r.save()
+	before := r.phone.Asked
+	r.want(r.start().State(), 81, 80, 0, 0, 0, false)
+	if n := r.phone.Asked - before; n > 20 {
+		t.Fatalf("asked about %d files", n)
+	}
+}
+
+// After a reset the phone starts again at IMG_0001. The new photos must not
+// pass for the old ones just because they have the same names.
+func TestSameNamesAfterAReset(t *testing.T) {
+	r := newRig(t)
+	many(r, 12)
+	r.phone.Add("DCIM/100APPLE/IMG_0001.MOV", mock.File{Size: 90_000, Mod: day(2)})
+	r.want(r.copied(r.start()), 12, 12, 0, 0, 0, true)
+	r.rows = nil
+	for i := 0; i < 12; i++ {
+		r.album("DCIM/100APPLE", fmt.Sprintf("IMG_%04d.HEIC", i), 200_000, day(1+i).AddDate(0, 1, 0))
+	}
+	r.phone.Add("DCIM/100APPLE/IMG_0001.MOV", mock.File{Size: 90_000, Mod: day(2).AddDate(0, 1, 0)})
+	r.save()
+	e := r.start()
+	r.want(e.State(), 12, 0, 0, 0, 0, false)
+	r.want(r.copied(e), 12, 12, 0, 0, 0, true)
+	if n := len(r.files()); n != 26 {
+		t.Fatalf("%d files, want the 13 old and the 13 new ones", n)
+	}
+}
+
+func TestCountGoesOnAfterAHiccup(t *testing.T) {
+	r := newRig(t)
+	many(r, 120)
+	r.phone.CutStats = 60
+	r.want(r.start().State(), 120, 0, 0, 0, 0, false)
+	if n := r.phone.Opened["PhotoData/Photos.sqlite"]; n != 1 {
+		t.Fatalf("the count started over: the album was read %d times", n)
+	}
+}
+
+func TestCountingCreatesNothing(t *testing.T) {
+	r := newRig(t)
+	many(r, 3)
+	r.start()
+	if left, _ := os.ReadDir(r.root); len(left) != 0 {
+		t.Fatalf("created %v before anything was copied", left)
+	}
+}
+
+// plugBack puts the cable back whenever it is out, until the test ends.
+func (r *rig) plugBack(e *Engine) {
+	quit := make(chan struct{})
+	r.Cleanup(func() { close(quit) })
+	go func() {
+		for {
+			select {
+			case <-quit:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+			if e.State().Pause != "" {
+				r.phone.Plug()
+			}
+		}
+	}()
+}
+
+func (r *rig) sameAsPhone(e *Engine) {
+	r.Helper()
+	for _, it := range e.plan.items {
+		data, _ := os.ReadFile(filepath.Join(e.root, it.rel))
+		if !bytes.Equal(data, mock.Content(it.phone, it.size)) {
+			r.Fatalf("%s differs from the phone", it.rel)
+		}
+	}
+	for f := range r.files() {
+		if strings.HasSuffix(f, ".part") {
+			r.Fatalf("left behind %s", f)
+		}
+	}
+}
+
+// The cable drops more often than one file may fail, each time a bit further on.
+func TestLongVideoGoesOnWhereItStopped(t *testing.T) {
+	r := newRig(t)
+	r.album("DCIM/100APPLE", "IMG_0001.MP4", 40<<20+123, day(1))
+	r.save()
+	e := r.start()
+	r.phone.Drops = 4 << 20
+	r.plugBack(e)
+	r.want(r.copied(e), 1, 1, 0, 0, 0, true)
+	r.sameAsPhone(e)
+	if s := e.State(); s.Bytes != s.Need {
+		t.Fatalf("%d of %d bytes", s.Bytes, s.Need)
+	}
+}
+
+func TestPhoneThatCannotGoOnInTheMiddle(t *testing.T) {
+	r := newRig(t)
+	r.album("DCIM/100APPLE", "IMG_0001.MP4", 6<<20+5, day(1))
+	r.save()
+	e := r.start()
+	r.phone.NoSeek, r.phone.CutAfter = true, 3<<20
+	r.plugBack(e)
+	r.want(r.copied(e), 1, 1, 0, 0, 0, true)
+	r.sameAsPhone(e)
+}
+
+// The connection breaks at the same photo more often than one file may fail.
+func TestUnluckyPhotoGetsAnotherChance(t *testing.T) {
+	r := newRig(t)
+	many(r, 6)
+	r.phone.Shaky = map[string]int{"DCIM/100APPLE/IMG_0002.HEIC": 8}
+	r.want(r.copied(r.start()), 6, 6, 0, 0, 0, true)
+
+	r = newRig(t)
+	many(r, 6)
+	r.phone.Shaky = map[string]int{"DCIM/100APPLE/IMG_0002.HEIC": 1 << 30}
+	r.want(r.copied(r.start()), 6, 5, 0, 0, 1, false)
+}
+
+// The video changed while the cable was out: the two halves must not be joined.
+func TestVideoChangedWhileUnplugged(t *testing.T) {
+	r := newRig(t)
+	r.album("DCIM/100APPLE", "IMG_0001.MP4", 6<<20, day(1))
+	r.save()
+	e := r.start()
+	r.phone.CutAfter = 3 << 20
+	go func() {
+		for s := e.State(); s.Pause == "" || s.Bytes == 0; s = e.State() {
+			time.Sleep(time.Millisecond)
+		}
+		r.phone.Add("DCIM/100APPLE/IMG_0001.MP4", mock.File{Data: bytes.Repeat([]byte("new"), 3<<20), Mod: day(3)})
+		r.plugBack(e)
+	}()
+	s := r.copied(e)
+	if s.Arrived != 1 || s.Bytes != 9<<20 {
+		t.Fatalf("%+v", s)
+	}
+	data, _ := os.ReadFile(filepath.Join(e.root, e.plan.items[0].rel))
+	if !bytes.Equal(data, bytes.Repeat([]byte("new"), 3<<20)) {
+		t.Fatal("not the new video")
+	}
+	// The next run knows the new size and does not bring it a third time.
+	e = r.start()
+	r.copied(e)
+	if n := len(r.files()); n != 1 {
+		t.Fatalf("%d files", n)
+	}
+}
+
+func TestShrunkOriginalIsNotComplete(t *testing.T) {
+	r := newRig(t)
+	many(r, 2)
+	e := r.start()
+	r.phone.Add("DCIM/100APPLE/IMG_0001.HEIC", mock.File{Size: 40_000, Mod: day(9)}) // after the count
+	r.want(r.copied(e), 2, 1, 0, 1, 0, false)
+}
+
+func TestFilesTheDriveCannotHold(t *testing.T) {
+	r := newRig(t)
+	many(r, 3)
+	r.album("DCIM/100APPLE", "IMG_0100.MP4", 5<<30, day(9))
+	r.save()
+	was := driveOf
+	driveOf = func(string) (int64, int64) { return 32 << 10, 1<<32 - 1 } // as on a FAT32 drive
+	defer func() { driveOf = was }()
+	e := r.start()
+	if s := e.State(); s.TooBig != 1 || s.Todo != 3 || s.Need != 900_000 {
+		t.Fatalf("%+v", s)
+	}
+	s := r.copied(e)
+	r.want(s, 4, 3, 0, 0, 1, false)
+	if s.Phase != "done" || s.Todo != 0 || s.Bytes != s.Need {
+		t.Fatalf("%+v", s)
+	}
+	if text, _ := os.ReadFile(e.ReportFile()); !strings.Contains(string(text), "IMG_0100.MP4  超过 4 GB") {
+		t.Fatalf("report: %s", text)
+	}
+}
+
+func TestCheckWithTheDriveGone(t *testing.T) {
+	r := newRig(t)
+	many(r, 5)
+	e := r.start()
+	r.copied(e)
+	os.Rename(e.root, e.root+" away")
+	e.Check("zh")
+	s := e.State()
+	r.want(s, 5, 5, 0, 0, 0, false) // nobody can say so without the drive
+	if s.Error != "away" || s.Changed != 0 || s.Phase != "done" {
+		t.Fatalf("%+v", s)
+	}
+	os.Rename(e.root+" away", e.root)
+	e.Check("zh")
+	if s := e.State(); s.Error != "" || s.Changed != 0 || s.Found != 5 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// Thousands of saved pictures can all be called "image.jpg".
+func TestManyPhotosWithOneName(t *testing.T) {
+	r := newRig(t)
+	const n = 30_000
+	p := &plan{known: true}
+	for i := 0; i < n; i++ {
+		file := fmt.Sprintf("%05d.JPG", i)
+		p.items = append(p.items, item{phone: "PhotoData/CPLAssets/group1/" + file, size: 10, mod: day(1), owner: i, base: "image.jpg"})
+		p.photos = append(p.photos, photo{Asset: library.Asset{Dir: "PhotoData/CPLAssets/group1", File: file, Taken: day(1)}, files: []int{i}})
+	}
+	began := time.Now()
+	p.place(r.root, openManifest(r.root, "x"), 0, nil)
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("took %s", took)
+	}
+	seen := map[string]bool{}
+	for _, it := range p.items {
+		seen[strings.ToLower(it.rel)] = true
+	}
+	if len(seen) != n {
+		t.Fatalf("%d places for %d photos", len(seen), n)
+	}
+}
+
+// Above maxCells a square stands for several photos. Everything the window
+// lights up must still find its squares.
+func TestSquaresThatStandForSeveralPhotos(t *testing.T) {
+	p := &plan{known: true}
+	const n = maxCells*2 + 10
+	for i := 0; i < n; i++ {
+		p.photos = append(p.photos, photo{Asset: library.Asset{Taken: time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local).Add(-time.Duration(i) * time.Hour)}})
+	}
+	p.photos[4].Favorite = true
+	p.photos[n-1].Taken = time.Time{}
+	p.lay()
+	e := New(t.TempDir())
+	e.plan = p
+	a := e.Album(time.Now())
+	if p.perCell != 3 {
+		t.Fatalf("%d per square", p.perCell)
+	}
+	y := a.Years[0]
+	if len(y.Ends) != len(y.Times) || len(y.Hours) != len(y.Times) || y.Kinds[:3] != "020" {
+		t.Fatalf("%d %d %d %s", len(y.Times), len(y.Ends), len(y.Hours), y.Kinds[:3])
+	}
+	last, _ := p.photos[0].clock()
+	if y.Times[0] != last || y.Ends[0] != last-120 || y.Hours[0] != 1<<0|1<<23|1<<22 {
+		t.Fatalf("latest %d earliest %d hours %b", y.Times[0], y.Ends[0], y.Hours[0])
+	}
+	found := false
+	for _, y := range a.Years {
+		for i := range y.Ends {
+			found = found || y.Kinds[i]&4 == 0 && y.Ends[i] == a.First
+		}
+	}
+	if !found {
+		t.Fatal("no square has the oldest photo")
 	}
 }
 
@@ -573,7 +898,7 @@ func TestCorruptScanCacheFallsBackSafely(t *testing.T) {
 	r := newRig(t)
 	many(r, 4)
 	e := r.start()
-	path := scanCachePath(e.Folder(), e.phone.UDID)
+	path := scanCachePath(r.cache, e.phone.UDID)
 	// Write corrupt garbage to .scan.gz; next start must cleanly rescan without panicking.
 	if err := os.WriteFile(path, []byte("not-gzip-data"), 0o644); err != nil {
 		t.Fatal(err)
@@ -584,7 +909,7 @@ func TestCorruptScanCacheFallsBackSafely(t *testing.T) {
 	}
 }
 
-func TestReEditedSidecarNotSkippedByManifestStatSkip(t *testing.T) {
+func TestNewEditIsNoticed(t *testing.T) {
 	r := newRig(t)
 	r.album("DCIM/100APPLE", "IMG_0001.HEIC", 200_000, day(1))
 	r.phone.Add("DCIM/100APPLE/IMG_0001.AAE", mock.File{Size: 600, Mod: day(1)})
@@ -594,14 +919,304 @@ func TestReEditedSidecarNotSkippedByManifestStatSkip(t *testing.T) {
 	e := r.start()
 	r.want(r.copied(e), 1, 1, 0, 0, 0, true)
 
-	// Re-edit the photo in place on the phone and drop .scan.gz to exercise manifest stat-skip.
+	// The phone writes a new edit over the old one.
 	r.phone.Add("DCIM/100APPLE/IMG_0001.AAE", mock.File{Size: 950, Mod: day(2)})
 	r.phone.Add("PhotoData/Mutations/DCIM/100APPLE/IMG_0001/Adjustments/FullSizeRender.heic", mock.File{Size: 185_000, Mod: day(2)})
-	os.Remove(scanCachePath(e.Folder(), e.phone.UDID))
+	r.rows[0].Edited = day(2)
+	r.save()
 
 	e2 := r.start()
 	if s := e2.State(); s.Todo != 2 || s.Complete {
 		t.Fatalf("expected re-edited sidecar & render to be re-statted and queued, got %+v", s)
 	}
 	r.want(r.copied(e2), 1, 1, 0, 0, 0, true)
+}
+
+func (r *rig) report(e *Engine) string {
+	r.Helper()
+	text, err := os.ReadFile(e.ReportFile())
+	if err != nil {
+		r.Fatal(err)
+	}
+	return string(text)
+}
+
+// The album never stands still and one photo cannot be read. After the last
+// try the report must not claim more than the window does.
+func TestReportNamesWhatIsStillWaiting(t *testing.T) {
+	for _, restless := range []int{6, 1 << 30} {
+		fewIsMany(t)
+		r := newRig(t)
+		many(r, 6)
+		r.phone.Add("DCIM/100APPLE/IMG_0003.HEIC", mock.File{Size: 300_000, Error: true, Mod: day(4)})
+		r.start()
+		r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+		r.save()
+		e := r.start()
+		r.phone.Restless = restless
+		s := r.copied(e)
+		text := r.report(e)
+		if s.Complete || s.Phase != "done" || strings.Contains(text, "全部到齐：") || strings.Contains(text, "张都到了") || !strings.Contains(text, "IMG_0003.HEIC") {
+			t.Fatalf("%+v\n%s", s, text)
+		}
+	}
+}
+
+func TestPhotoTakenDuringTheExport(t *testing.T) {
+	r := newRig(t)
+	many(r, 6)
+	e := r.start()
+	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+	r.save()
+	r.want(r.copied(e), 7, 7, 0, 0, 0, true)
+
+	// This time the phone is gone when it should be counted again.
+	r.album("DCIM/100APPLE", "IMG_0100.HEIC", 300_000, day(16))
+	r.phone.LeaveOn = "PhotoData/Photos.sqlite"
+	r.save()
+	s := r.copied(e)
+	if text := r.report(e); s.Complete || !s.Stale || s.Phase != "done" || strings.Contains(text, "全部到齐：") {
+		t.Fatalf("%+v\n%s", s, text)
+	}
+}
+
+func TestDamageIsRemembered(t *testing.T) {
+	r := newRig(t)
+	many(r, 5)
+	e := r.start()
+	r.copied(e)
+	bad := filepath.Join(e.root, filepath.FromSlash(e.plan.items[2].rel))
+	data, _ := os.ReadFile(bad)
+	data[1000] ^= 1
+	os.WriteFile(bad, data, 0o644)
+	e.Check("zh")
+	r.want(e.State(), 5, 4, 0, 0, 0, false)
+	e.Choose(e.Folder())
+	r.want(e.State(), 5, 4, 0, 0, 0, false)
+	e = r.start()
+	r.want(e.State(), 5, 4, 0, 0, 0, false)
+	r.want(r.copied(e), 5, 5, 0, 0, 0, true)
+	r.sameAsPhone(e)
+	if now, _ := os.ReadFile(bad); !bytes.Equal(now, data) {
+		t.Fatal("the damaged file was touched")
+	}
+	r.want(r.start().State(), 5, 5, 0, 0, 0, true)
+}
+
+// Two photos with one name: when both have to be brought again they must not
+// end up in the same place.
+func TestTwinsAfterACheck(t *testing.T) {
+	r := newRig(t)
+	for i, d := range []string{"DCIM/100APPLE", "DCIM/101APPLE"} {
+		r.album(d, "IMG_0001.HEIC", 3_000_000, day(1).Add(time.Duration(i)*time.Minute))
+	}
+	r.save()
+	e := r.start()
+	r.copied(e)
+	for _, it := range e.plan.items {
+		name := filepath.Join(e.root, filepath.FromSlash(it.rel))
+		if strings.Contains(it.rel, "(2)") {
+			os.Remove(name)
+		} else {
+			data, _ := os.ReadFile(name)
+			data[1000] ^= 1
+			os.WriteFile(name, data, 0o644)
+		}
+	}
+	e.Check("zh")
+	if e.plan.items[0].rel == e.plan.items[1].rel {
+		t.Fatal("two files, one place")
+	}
+	r.want(r.copied(e), 2, 2, 0, 0, 0, true)
+	r.sameAsPhone(e)
+}
+
+func TestNoteCannotBeWritten(t *testing.T) {
+	r := newRig(t)
+	many(r, 4)
+	e := r.start()
+	os.MkdirAll(e.manifest.path, 0o755) // cannot be opened as a file
+	if s := r.copied(e); s.Error != "disk" || s.Bytes != 0 {
+		t.Fatalf("%+v", s)
+	}
+	os.Remove(e.manifest.path)
+	s := r.copied(e)
+	r.want(s, 4, 4, 0, 0, 0, true)
+	if s.Bytes != s.Need || len(r.files()) != 4 {
+		t.Fatalf("%d of %d bytes, %d files", s.Bytes, s.Need, len(r.files()))
+	}
+}
+
+func TestCountFromVersion02IsNotBelieved(t *testing.T) {
+	r := newRig(t)
+	many(r, 3)
+	e := r.start()
+	path := scanCachePath(r.cache, e.phone.UDID)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, _ := gzip.NewReader(f)
+	text, _ := io.ReadAll(z)
+	f.Close()
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	w.Write(bytes.Replace(text, []byte(`"v":2`), []byte(`"v":1`), 1))
+	w.Close()
+	if loadScanCache(r.cache, e.phone.UDID) == nil {
+		t.Fatal("the count was not kept")
+	}
+	os.WriteFile(path, b.Bytes(), 0o600)
+	if loadScanCache(r.cache, e.phone.UDID) != nil {
+		t.Fatal("believed a count from version 0.2")
+	}
+}
+
+func TestCountGoesOnUnderANewNumber(t *testing.T) {
+	r := newRig(t)
+	many(r, 120)
+	r.phone.BlipOnList = 2 // while the folders are listed
+	r.want(r.start().State(), 120, 0, 0, 0, 0, false)
+	if n := r.phone.Opened["PhotoData/Photos.sqlite"]; n != 1 {
+		t.Fatalf("the count started over: the album was read %d times", n)
+	}
+}
+
+func TestFolderMovedAwayAndBack(t *testing.T) {
+	r := newRig(t)
+	many(r, 40)
+	r.phone.BytesPerSec = 20_000_000
+	e := r.start()
+	stopAt := func(below, n int) {
+		go func() {
+			for e.State().Arrived >= below { // the folder has not been looked at yet
+				time.Sleep(time.Millisecond)
+			}
+			for e.State().Arrived < n {
+				time.Sleep(time.Millisecond)
+			}
+			e.Stop()
+		}()
+	}
+	stopAt(1, 10)
+	if s := r.copied(e); s.Arrived < 10 || s.Arrived > 30 {
+		t.Fatalf("%+v", s)
+	}
+	away := filepath.Join(r.root, "elsewhere")
+	os.Rename(e.root, away)
+	before := e.State().Arrived
+	stopAt(before, 3)
+	if s := r.copied(e); s.Complete || s.Arrived >= before+3 {
+		t.Fatalf("still counts what was moved away: %+v", s)
+	}
+	os.RemoveAll(e.root)
+	os.Rename(away, e.root)
+	r.phone.BytesPerSec = 0
+	opened := r.phone.Asked
+	r.want(r.copied(e), 40, 40, 0, 0, 0, true)
+	if n := r.phone.Asked - opened; n > 40-before+6 {
+		t.Fatalf("brought %d again, %d were there", n, before)
+	}
+	r.sameAsPhone(e)
+	if n := len(r.files()); n != 40 {
+		t.Fatalf("%d files", n)
+	}
+}
+
+func TestVeryLongNames(t *testing.T) {
+	r := newRig(t)
+	many(r, 3)
+	for i, name := range []string{strings.Repeat("n", 248), strings.Repeat("照", 240)} {
+		file := fmt.Sprintf("%d.JPG", i)
+		r.entry("PhotoData/CPLAssets/group1", file, 1000, day(20+i))
+		r.rows[len(r.rows)-1].OriginalName = name + ".JPG"
+		r.phone.Add("PhotoData/CPLAssets/group1/"+file, mock.File{Size: 1000, Mod: day(20 + i)})
+	}
+	r.save()
+	e := r.start()
+	r.want(r.copied(e), 5, 5, 0, 0, 0, true)
+	r.sameAsPhone(e)
+}
+
+func TestLostNotesAndCommonNames(t *testing.T) {
+	r := newRig(t)
+	add := func(file string, size int64, at time.Time) {
+		r.entry("PhotoData/CPLAssets/group1", file, size, at)
+		r.rows[len(r.rows)-1].OriginalName = "image.jpg"
+		r.phone.Add("PhotoData/CPLAssets/group1/"+file, mock.File{Size: size, Mod: day(1)})
+	}
+	for i := 0; i < 20; i++ {
+		add(fmt.Sprintf("%04d.JPG", i), int64(10_000+i), day(1).Add(time.Duration(i)*time.Minute))
+	}
+	r.save()
+	e := r.start()
+	r.want(r.copied(e), 20, 20, 0, 0, 0, true)
+	os.RemoveAll(filepath.Join(e.root, notes))
+	add("0000A.JPG", 9_000, day(2)) // comes first
+	r.save()
+	r.want(r.copied(r.start()), 21, 21, 0, 0, 0, true)
+	if n := len(r.files()); n != 21 {
+		t.Fatalf("%d files for 21 photos", n)
+	}
+}
+
+// Everybody presses everything while the cable drops and the album changes.
+func TestStorm(t *testing.T) {
+	fewIsMany(t)
+	r := newRig(t)
+	many(r, 30)
+	r.start()
+	r.album("DCIM/100APPLE", "IMG_0099.HEIC", 300_000, day(15))
+	r.save()
+	e := r.start()
+	r.phone.Drops, r.phone.BytesPerSec = 2_000_000, 60_000_000
+	r.plugBack(e)
+	quit := make(chan struct{})
+	var wg sync.WaitGroup
+	for w := 0; w < 4; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for rnd := rand.New(rand.NewSource(int64(w))); ; {
+				select {
+				case <-quit:
+					return
+				case <-time.After(time.Duration(rnd.Intn(40)) * time.Millisecond):
+				}
+				switch rnd.Intn(12) {
+				case 0, 1, 2:
+					go e.Copy("zh")
+				case 3:
+					go e.Check("zh")
+				case 4:
+					e.Stop()
+				case 5:
+					e.Choose(filepath.Join(r.root, fmt.Sprint("F", rnd.Intn(3))))
+				case 6:
+					e.Album(time.Now())
+				default:
+					if s := e.State(); s.Complete && (s.Total != 31 || s.Arrived != 31) {
+						t.Errorf("%+v", s)
+					}
+				}
+			}
+		}()
+	}
+	time.Sleep(4 * time.Second)
+	close(quit)
+	wg.Wait()
+	for i := 0; i < 400 && e.Busy(); i++ {
+		e.Stop()
+		time.Sleep(25 * time.Millisecond)
+	}
+	for i := 0; i < 5; i++ {
+		if s := r.copied(e); s.Complete {
+			r.sameAsPhone(e)
+			if s.Bytes != s.Need {
+				t.Fatalf("%d of %d bytes", s.Bytes, s.Need)
+			}
+			return
+		}
+	}
+	t.Fatalf("%+v", e.State())
 }

@@ -3,6 +3,8 @@
 package library
 
 import (
+	"cmp"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -36,6 +38,10 @@ type Library struct {
 	Trashed map[string]bool // upper-case paths of items in Recently Deleted
 	Shared  int             // items that belong to shared albums
 	Sent    int             // items someone sent in Messages that were never saved to the library
+
+	// Sum is the same as long as nothing in the album is added, taken away or
+	// edited. It is empty if this database does not tell about edits.
+	Sum string
 }
 
 var coreDataEpoch = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -73,7 +79,14 @@ func Read(path string) (*Library, error) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
+	return read(db)
+}
 
+const details = "ZADDITIONALASSETATTRIBUTES"
+
+// read goes through both tables from end to end and puts them together here, so
+// that Live knows which pages it takes.
+func read(db *sql.DB) (*Library, error) {
 	table := "ZASSET"
 	cols, err := columns(db, table)
 	if err != nil {
@@ -85,12 +98,12 @@ func Read(path string) (*Library, error) {
 			return nil, err
 		}
 	}
-	for _, need := range []string{"ZDIRECTORY", "ZFILENAME", "ZTRASHEDSTATE", "ZKIND"} {
+	for _, need := range []string{"Z_PK", "ZDIRECTORY", "ZFILENAME", "ZTRASHEDSTATE", "ZKIND"} {
 		if !cols[need] {
 			return nil, ErrUnknownSchema
 		}
 	}
-	extra, err := columns(db, "ZADDITIONALASSETATTRIBUTES")
+	extra, err := columns(db, details)
 	if err != nil {
 		return nil, err
 	}
@@ -100,40 +113,66 @@ func Read(path string) (*Library, error) {
 		}
 		return otherwise
 	}
-	join := ""
-	if extra["ZASSET"] {
-		join = "LEFT JOIN ZADDITIONALASSETATTRIBUTES x ON x.ZASSET = a.Z_PK"
+
+	type detail struct {
+		name string
+		size int64
+		zone sql.NullInt64
 	}
-	query := fmt.Sprintf(`SELECT COALESCE(a.ZDIRECTORY,''), COALESCE(a.ZFILENAME,''), COALESCE(a.ZTRASHEDSTATE,0), COALESCE(a.ZKIND,0),
-		COALESCE(%s,0), COALESCE(%s,0), COALESCE(%s,''), COALESCE(%s,0), COALESCE(%s,0), %s, COALESCE(%s,0), %s FROM %s a %s`,
-		pick(cols["ZDATECREATED"], "a.ZDATECREATED", "0"), pick(cols["ZBUNDLESCOPE"], "a.ZBUNDLESCOPE", "0"),
-		pick(join != "" && extra["ZORIGINALFILENAME"], "x.ZORIGINALFILENAME", "''"),
-		pick(join != "" && extra["ZORIGINALFILESIZE"], "x.ZORIGINALFILESIZE", "0"),
-		pick(cols["ZHIDDEN"], "a.ZHIDDEN", "0"),
-		pick(cols["ZAVALANCHEUUID"] && cols["ZVISIBILITYSTATE"], "a.ZAVALANCHEUUID IS NOT NULL AND COALESCE(a.ZVISIBILITYSTATE,0) != 0", "0"),
-		pick(cols["ZFAVORITE"], "a.ZFAVORITE", "0"),
-		pick(join != "" && extra["ZTIMEZONEOFFSET"], "x.ZTIMEZONEOFFSET", "NULL"), table, join)
-	rows, err := db.Query(query)
+	about := map[int64]detail{}
+	if extra["ZASSET"] {
+		rows, err := db.Query(fmt.Sprintf(`SELECT COALESCE(ZASSET,0), COALESCE(%s,''), COALESCE(%s,0), %s FROM %s NOT INDEXED`,
+			pick(extra["ZORIGINALFILENAME"], "ZORIGINALFILENAME", "''"), pick(extra["ZORIGINALFILESIZE"], "ZORIGINALFILESIZE", "0"),
+			pick(extra["ZTIMEZONEOFFSET"], "ZTIMEZONEOFFSET", "NULL"), details))
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var asset int64
+			var d detail
+			if err := rows.Scan(&asset, &d.name, &d.size, &d.zone); err != nil {
+				return nil, err
+			}
+			about[asset] = d
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		rows.Close()
+	}
+
+	edited := pick(cols["ZADJUSTMENTTIMESTAMP"], "ZADJUSTMENTTIMESTAMP", pick(cols["ZMODIFICATIONDATE"], "ZMODIFICATIONDATE", ""))
+	rows, err := db.Query(fmt.Sprintf(`SELECT Z_PK, COALESCE(ZDIRECTORY,''), COALESCE(ZFILENAME,''), COALESCE(ZTRASHEDSTATE,0), COALESCE(ZKIND,0),
+		COALESCE(%s,0), COALESCE(%s,0), COALESCE(%s,0), %s, COALESCE(%s,0), COALESCE(%s,0), COALESCE(%s,0) FROM %s NOT INDEXED`,
+		pick(cols["ZDATECREATED"], "ZDATECREATED", "0"), pick(cols["ZBUNDLESCOPE"], "ZBUNDLESCOPE", "0"),
+		pick(cols["ZHIDDEN"], "ZHIDDEN", "0"),
+		pick(cols["ZAVALANCHEUUID"] && cols["ZVISIBILITYSTATE"], "ZAVALANCHEUUID IS NOT NULL AND COALESCE(ZVISIBILITYSTATE,0) != 0", "0"),
+		pick(cols["ZFAVORITE"], "ZFAVORITE", "0"),
+		cmp.Or(edited, "0"), pick(cols["ZADJUSTMENTSSTATE"], "ZADJUSTMENTSSTATE", "0"), table))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	lib := &Library{Trashed: map[string]bool{}}
+	sum := sha256.New()
 	for rows.Next() {
 		var a Asset
-		var trashed, kind, scope, hidden, burst, favorite int64
-		var zone sql.NullInt64
-		var taken float64
-		if err := rows.Scan(&a.Dir, &a.File, &trashed, &kind, &taken, &scope, &a.OriginalName, &a.OriginalSize, &hidden, &burst, &favorite, &zone); err != nil {
+		var key, trashed, kind, scope, hidden, burst, favorite, state int64
+		var taken, edit float64
+		if err := rows.Scan(&key, &a.Dir, &a.File, &trashed, &kind, &taken, &scope, &hidden, &burst, &favorite, &edit, &state); err != nil {
 			return nil, err
 		}
+		d := about[key]
+		fmt.Fprintf(sum, "%d %q %q %d %d %v %d %d %d %d %v %d %v\n", key, a.Dir, a.File, trashed, kind, taken, scope, hidden, burst, favorite, edit, state, d)
+		a.OriginalName, a.OriginalSize = d.name, d.size
 		a.Dir = strings.Trim(a.Dir, "/")
 		if strings.HasPrefix(a.Dir, "CPLAssets") { // some versions leave out the parent
 			a.Dir = "PhotoData/" + a.Dir
 		}
 		a.Hidden, a.Burst, a.Favorite = hidden != 0, burst != 0, favorite != 0
-		if zone.Valid && zone.Int64 >= -14*3600 && zone.Int64 <= 14*3600 { // no clock on earth is further off
-			a.Zone, a.Zoned = int(zone.Int64), true
+		if d.zone.Valid && d.zone.Int64 >= -14*3600 && d.zone.Int64 <= 14*3600 { // no clock on earth is further off
+			a.Zone, a.Zoned = int(d.zone.Int64), true
 		}
 		if trashed != 0 {
 			lib.Trashed[strings.ToUpper(a.Path())] = true
@@ -155,5 +194,25 @@ func Read(path string) (*Library, error) {
 		}
 		lib.Assets = append(lib.Assets, a)
 	}
+	if edited != "" {
+		lib.Sum = fmt.Sprintf("%x", sum.Sum(nil))
+	}
 	return lib, rows.Err()
+}
+
+// firstPages finds the page each of the two tables starts with.
+func firstPages(db *sql.DB) (pages []uint32, err error) {
+	rows, err := db.Query("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name IN ('ZASSET', 'ZGENERICASSET', '" + details + "')")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var page uint32
+		if err := rows.Scan(&page); err != nil {
+			return nil, err
+		}
+		pages = append(pages, page)
+	}
+	return pages, rows.Err()
 }

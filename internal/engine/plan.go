@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path"
@@ -12,10 +13,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"rollcall/internal/afc"
 	"rollcall/internal/library"
 	"rollcall/internal/phone"
+	"rollcall/internal/win"
 )
 
 type mark byte
@@ -27,6 +30,8 @@ const (
 	cloud   mark = 'o' // the album lists it, the phone does not have it
 	reduced mark = 'r' // the phone only has a smaller copy
 )
+
+const tooBig = "big" // the reason for a file the drive cannot hold
 
 // item is one file on the phone.
 type item struct {
@@ -56,9 +61,11 @@ type plan struct {
 	known  bool    // the album database could be read
 	shared int
 	sent   int
-	stamp  dbStamp // Photos.sqlite size/mod when scanned
-	cached bool    // loaded from saved scan cache
-	stale  bool    // cached scan whose phone Photos.sqlite changed since saving
+	stamp  dbStamp   // the album database as it was when it was read
+	sum    string    // what was in it
+	saved  time.Time // when that was, for a count taken over from an earlier run
+	cached bool      // taken over from an earlier run
+	stale  bool      // the album may have changed since, so this count proves nothing
 
 	id      int64
 	perCell int
@@ -89,7 +96,22 @@ func (p *plan) mark(ph *photo) mark {
 
 const scanners = 4
 
-// each runs work for every index on several connections at once.
+// redialed opens a new connection after one was lost. The phone may have been
+// off the cable for a moment and be known under a new number since.
+func redialed(ph *phone.Phone) (*afc.Conn, error) {
+	p, err := phone.Find(ph.UDID)
+	if err == nil {
+		err = p.Prepare()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return p.Dial()
+}
+
+// each runs work for every index on several connections at once. A lost
+// connection is opened again: counting a big album takes many minutes, and one
+// hiccup must not send it back to the start.
 func each(ph *phone.Phone, n int, work func(c *afc.Conn, i int) error) error {
 	var wg sync.WaitGroup
 	var once sync.Once
@@ -102,13 +124,36 @@ func each(ph *phone.Phone, n int, work func(c *afc.Conn, i int) error) error {
 		go func() {
 			defer wg.Done()
 			c, err := ph.Dial()
+			for try := 0; err != nil && try < 4; try++ {
+				select {
+				case <-quit:
+					return
+				case <-time.After(time.Duration(try) * time.Second):
+				}
+				c, err = redialed(ph)
+			}
 			if err != nil {
 				stop(err)
 				return
 			}
-			defer c.Close()
+			defer func() { c.Close() }()
 			for i := range next {
-				if err := work(c, i); err != nil {
+				err := work(c, i)
+				for try := 0; err != nil && try < 4; try++ {
+					select {
+					case <-quit:
+						return
+					case <-time.After(time.Duration(try) * time.Second):
+					}
+					fresh, lost := redialed(ph)
+					if lost != nil {
+						continue
+					}
+					c.Close()
+					c = fresh
+					err = work(c, i)
+				}
+				if err != nil {
 					stop(err)
 					return
 				}
@@ -133,7 +178,8 @@ type scanProgress struct {
 	done  int
 	total int
 	found int
-	bytes int64
+	bytes int64 // of the album database, while it is being read
+	size  int64
 }
 
 func fetch(c *afc.Conn, from, to string, onBytes func(int64)) error {
@@ -174,26 +220,89 @@ func fetch(c *afc.Conn, from, to string, onBytes func(int64)) error {
 	}
 }
 
-// readLibrary copies the phone's album database to a temporary folder and reads
-// it there. The phone may be writing to it, so a torn copy is tried again.
-func readLibrary(c *afc.Conn, onBytes func(int64)) (*library.Library, error) {
-	var last error
+// scratch makes a temporary folder with room for size bytes: the album database
+// of a very large library takes gigabytes, and the system drive may be full.
+func scratch(size int64, near string) (string, error) {
+	const spare = 64 << 20
+	if free := win.Free(os.TempDir()); free >= 0 && free < size+spare {
+		for up := near; ; up = filepath.Dir(up) {
+			if info, err := os.Stat(up); err == nil && info.IsDir() {
+				if win.Free(up) > size+spare {
+					return os.MkdirTemp(up, ".rollcall-")
+				}
+				break
+			}
+			if up == filepath.Dir(up) {
+				break
+			}
+		}
+	}
+	return os.MkdirTemp("", "rollcall")
+}
+
+// reading is the album database as it was at one moment.
+type reading struct {
+	lib    *library.Library
+	stamp  dbStamp
+	steady bool // false: the phone kept changing it, so photos may be missing from the list
+}
+
+// readLibrary reads the phone's album database, over the open connections if
+// there are any. lost says that the phone is gone, err that the album is of no use.
+func readLibrary(ph *phone.Phone, open []*afc.Conn, near string, report func(got, size int64)) (r *reading, lost, err error) {
+	a, lost := openAlbum(ph, open...)
+	if lost != nil {
+		return nil, lost, nil
+	}
+	defer a.Close()
+	r = &reading{}
+	err = a.do(func(t *tap) (err error) { r.stamp, err = connDBStamp(t.c); return err })
+	if err != nil {
+		return nil, a.lost, err
+	}
+	size := r.stamp.Size + r.stamp.WalSize
+	dir, err := scratch(size/4, near)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.RemoveAll(dir)
+	began := time.Now()
+	r.lib, r.steady, err = library.Live(a, dir, report)
+	switch {
+	case err == nil:
+		log.Printf("read the album in %s, steady %v", time.Since(began).Round(100*time.Millisecond), r.steady)
+		return r, nil, nil
+	case a.lost != nil, errors.Is(err, library.ErrUnknownSchema), errors.Is(err, fs.ErrNotExist):
+		return nil, a.lost, err
+	}
+	log.Print("album list: ", err, "; copying the whole database instead")
+	c := a.taps[0].c
+	if err = r.copy(c, near, report); err != nil && c.Broken() {
+		return nil, err, nil
+	}
+	return r, nil, err
+}
+
+// copy reads the album the slow way, from a copy of the whole database. The
+// phone may be writing to it meanwhile, so a torn copy is tried again.
+func (r *reading) copy(c *afc.Conn, near string, report func(got, size int64)) (err error) {
+	r.lib, r.steady = nil, false
 	for try := 0; try < 3; try++ {
-		dir, err := os.MkdirTemp("", "rollcall")
-		if err != nil {
-			return nil, err
+		before, serr := connDBStamp(c)
+		if serr != nil {
+			return serr
+		}
+		dir, derr := scratch(before.Size+before.WalSize, near)
+		if derr != nil {
+			return derr
 		}
 		var got int64
-		if onBytes != nil {
-			onBytes(0)
-		}
-		last = func() error {
+		report(0, before.Size+before.WalSize)
+		err = func() error {
 			for _, end := range []string{"", "-wal", "-shm"} {
-				err := fetch(c, "/PhotoData/Photos.sqlite"+end, filepath.Join(dir, "Photos.sqlite"+end), func(n int64) {
+				err := fetch(c, albumFile+end, filepath.Join(dir, "Photos.sqlite"+end), func(n int64) {
 					got += n
-					if onBytes != nil {
-						onBytes(got)
-					}
+					report(got, before.Size+before.WalSize)
 				})
 				if err != nil && !(end != "" && errors.Is(err, afc.ErrNotFound)) {
 					return err
@@ -202,51 +311,103 @@ func readLibrary(c *afc.Conn, onBytes func(int64)) (*library.Library, error) {
 			return nil
 		}()
 		var lib *library.Library
-		if last == nil {
-			lib, last = library.Read(filepath.Join(dir, "Photos.sqlite"))
+		if err == nil {
+			lib, err = library.Read(filepath.Join(dir, "Photos.sqlite"))
 		}
 		os.RemoveAll(dir)
-		if last == nil {
-			return lib, nil
+		if c.Broken() {
+			return err
 		}
-		if c.Broken() || errors.Is(last, library.ErrUnknownSchema) || errors.Is(last, afc.ErrNotFound) {
-			return nil, last
+		if err != nil {
+			continue
+		}
+		r.lib, r.stamp = lib, before
+		// New entries go to the -wal file, which is read last. Only when the
+		// main file itself changed may the copy be half old and half new.
+		after, err := connDBStamp(c)
+		if err != nil {
+			return err
+		}
+		if after.Size == before.Size && after.Mod == before.Mod {
+			r.steady = true
+			return nil
 		}
 	}
-	return nil, last
+	if r.lib != nil {
+		return nil
+	}
+	return err
 }
 
-// scan lists everything that has to end up on the computer. When knownManifest
-// is non-nil, files already copied at original size skip redundant USB Stat RPCs.
-func scan(ph *phone.Phone, knownManifest *manifest, progress func(scanProgress)) (*plan, error) {
+// editable reports whether the phone rewrites this file in place when a photo is edited again.
+func editable(name string) bool {
+	return len(name) > 20 && strings.EqualFold(name[:20], "PhotoData/Mutations/") || strings.EqualFold(path.Ext(name), ".AAE")
+}
+
+// sameAs returns the files of photos that are still the very same as in an
+// earlier count: same place, name, size and moment. The phone need not be asked
+// about those again, which saves a quarter of an hour with half a million files.
+// The place alone proves nothing: after a reset the phone starts again at IMG_0001.
+func (p *plan) sameAs(lib *library.Library) map[string]*item {
+	files := map[string]*item{}
+	if p == nil || !p.known {
+		return files
+	}
+	now := make(map[string]*library.Asset, len(lib.Assets))
+	for i := range lib.Assets {
+		now[strings.ToUpper(lib.Assets[i].Path())] = &lib.Assets[i]
+	}
+	for i := range p.photos {
+		ph := &p.photos[i]
+		a := now[strings.ToUpper(ph.Path())]
+		if a == nil || ph.missing || ph.small || ph.Taken.IsZero() || ph.OriginalSize <= 0 ||
+			!a.Taken.Equal(ph.Taken) || a.OriginalSize != ph.OriginalSize || a.OriginalName != ph.OriginalName {
+			continue
+		}
+		for _, k := range ph.files {
+			if it := &p.items[k]; it.size >= 0 && !editable(it.phone) {
+				files[it.phone] = it
+			}
+		}
+	}
+	return files
+}
+
+// scan lists everything that has to end up on the computer. old is an earlier
+// count of the same phone, or nil, and now the album if it was read just before.
+// near is where the photos will go.
+func scan(ph *phone.Phone, old *plan, now *reading, near string, progress func(scanProgress)) (*plan, error) {
 	report := func(sp scanProgress) {
 		if progress != nil {
 			progress(sp)
 		}
 	}
+	p := &plan{known: true}
+	report(scanProgress{stage: "library"})
+	if now == nil {
+		var lost, err error
+		now, lost, err = readLibrary(ph, nil, near, func(got, size int64) {
+			report(scanProgress{stage: "library", bytes: got, size: size})
+		})
+		if lost != nil {
+			return nil, lost
+		}
+		if err != nil {
+			log.Print("album list: ", err)
+			now, p.known = &reading{lib: &library.Library{}, steady: true}, false
+		}
+	}
+	if !now.steady {
+		log.Print("album list: the phone kept changing it while it was read")
+		p.stale = true
+	}
+	lib := now.lib
+	p.stamp, p.sum, p.shared, p.sent = now.stamp, lib.Sum, lib.Shared, lib.Sent
 	c, err := ph.Dial()
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
-	p := &plan{known: true}
-	if st, err := connDBStamp(c); err == nil {
-		p.stamp = st
-	} else if afc.IsConnError(err) {
-		return nil, err
-	}
-	report(scanProgress{stage: "library"})
-	lib, err := readLibrary(c, func(n int64) {
-		report(scanProgress{stage: "library", bytes: n})
-	})
-	if err != nil {
-		if c.Broken() {
-			return nil, err
-		}
-		log.Print("album list: ", err)
-		lib, p.known = &library.Library{}, false
-	}
-	p.shared, p.sent = lib.Shared, lib.Sent
 
 	// Folders: the camera folders, plus wherever else the album says it keeps
 	// originals. Photos that came down from iCloud are not in DCIM.
@@ -365,32 +526,17 @@ func scan(ph *phone.Phone, knownManifest *manifest, progress func(scanProgress))
 	}
 
 	keep := make([]bool, len(found))
-	origSize := map[string]int64{}
-	if knownManifest != nil && p.known {
-		for _, a := range lib.Assets {
-			origSize[strings.ToUpper(a.Path())] = a.OriginalSize
-		}
+	var same map[string]*item
+	if p.known {
+		same = old.sameAs(lib)
 	}
 	var toStat []int
 	done := 0
 	for i := range found {
-		if knownManifest != nil && p.known {
-			upper := strings.ToUpper(found[i].phone)
-			// Never skip Stat for edit sidecars/renders because re-edits overwrite them in place.
-			editable := strings.HasPrefix(upper, "PHOTODATA/MUTATIONS/") || strings.ToUpper(path.Ext(upper)) == ".AAE"
-			if !editable {
-				if r, ok := knownManifest.records[found[i].phone]; ok && r.Size >= 0 && r.Mod > 0 {
-					want, listed := origSize[upper]
-					if (!listed || (want > 0 && r.Size >= want)) && (listed || strings.HasPrefix(upper, "DCIM/") || strings.HasPrefix(upper, "PHOTODATA/CPLASSETS/")) {
-						keep[i] = true
-						found[i].size = r.Size
-						found[i].mod = time.Unix(0, r.Mod)
-						found[i].made = found[i].mod
-						done++
-						continue
-					}
-				}
-			}
+		if it := same[found[i].phone]; it != nil {
+			keep[i], found[i].size, found[i].mod, found[i].made = true, it.size, it.mod, it.made
+			done++
+			continue
 		}
 		toStat = append(toStat, i)
 	}
@@ -483,9 +629,10 @@ func (p *plan) match(lib *library.Library, rendered map[string]string) {
 			if ph.OriginalName != "" && !strings.HasPrefix(strings.ToUpper(ph.Dir), "DCIM/") {
 				own = stem(ph.OriginalName) + path.Ext(ph.File)
 			}
-			name = stem(own) + path.Ext(it.phone)
+			own = shorten(stem(own), longest)
+			name = own + path.Ext(it.phone)
 			if rendered[it.phone] != "" {
-				name = stem(own) + "_edited" + path.Ext(it.phone)
+				name = own + "_edited" + path.Ext(it.phone)
 			}
 			ph.files = append(ph.files, len(items))
 			if isOriginal {
@@ -515,8 +662,27 @@ func (p *plan) taken(it *item) time.Time {
 	return it.when()
 }
 
+// longest is how long a name may be before anything is added to it: "_edited",
+// a number, ".part". Windows stops at 255.
+const longest = 200
+
+func shorten(name string, most int) string {
+	units := 0
+	for i, r := range name {
+		if units += max(utf16.RuneLen(r), 1); units > most {
+			return name[:i]
+		}
+	}
+	return name
+}
+
 // clean makes a phone file name safe for Windows.
 func clean(name string) string {
+	if ext := path.Ext(name); len(ext) < 20 {
+		name = shorten(stem(name), longest+10) + ext
+	} else {
+		name = shorten(name, longest+10)
+	}
 	name = strings.Map(func(r rune) rune {
 		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
 			return '_'
@@ -531,16 +697,54 @@ func clean(name string) string {
 	return name
 }
 
+// shelf knows what is in the folders on this computer. Windows is asked once
+// per folder: once per file takes minutes with hundreds of thousands of them.
+type shelf struct {
+	root    string
+	folders map[string]map[string]int64
+}
+
+// look returns the size of a file, or -1 if something other than a file has that name.
+func (s *shelf) look(rel string) (size int64, there bool) {
+	dir, name := path.Split(rel)
+	key := strings.ToLower(dir)
+	files, seen := s.folders[key]
+	if !seen {
+		files = map[string]int64{}
+		entries, _ := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(dir)))
+		for _, e := range entries {
+			size := int64(-1)
+			if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+				size = info.Size()
+			}
+			files[strings.ToLower(e.Name())] = size
+		}
+		s.folders[key] = files
+	}
+	size, there = files[strings.ToLower(name)]
+	return size, there
+}
+
 // place gives every file its spot under root. Files that belong together get
 // the same name, and nothing that is already there is ever overwritten.
-func (p *plan) place(root string, m *manifest, report func(done, total int)) {
+// largest is the biggest file the drive can hold, 0 for no limit.
+func (p *plan) place(root string, m *manifest, largest int64, report func(done, total int)) {
 	used := map[string]string{} // lower-case relative path -> phone path
 	for phonePath, r := range m.records {
 		used[strings.ToLower(r.Rel)] = phonePath
 	}
+	disk := &shelf{root, map[string]map[string]int64{}}
 	groups := map[string][]int{}
 	order := []string{}
 	total, placed := len(p.items), 0
+	told := time.Now()
+	tell := func(n int) {
+		placed += n
+		if report != nil && (placed == total || time.Since(told) > 50*time.Millisecond) {
+			told = time.Now()
+			report(placed, total)
+		}
+	}
 	if report != nil {
 		report(0, total)
 	}
@@ -550,30 +754,51 @@ func (p *plan) place(root string, m *manifest, report func(done, total int)) {
 		if it.size < 0 {
 			it.state, it.why = failed, "stat"
 		}
-		if r, ok := m.records[it.phone]; ok && r.Size == it.size && r.Mod == it.mod.UnixNano() {
+		if r, ok := m.records[it.phone]; ok && r.Size >= 0 && r.Size == it.size && r.Mod == it.mod.UnixNano() {
 			it.rel = r.Rel
-			if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(r.Rel))); err == nil && info.Size() == it.size {
+			size, there := disk.look(r.Rel)
+			if there && size < 0 { // a file the system keeps elsewhere, say in OneDrive
+				if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(r.Rel))); err == nil {
+					size = info.Size()
+				}
+			}
+			if there && size == it.size {
 				it.state, it.hash = arrived, r.SHA
 			}
-			placed++
-			if report != nil && (placed%100 == 0 || placed == total) {
-				report(placed, total)
-			}
+		}
+		if it.state != arrived && largest > 0 && it.size > largest {
+			it.state, it.why = failed, tooBig
+		}
+		if it.rel != "" {
+			tell(1)
 			continue
 		}
 		key := it.phone
 		if it.owner >= 0 {
-			key = fmt.Sprint("#", it.owner)
+			key = "#" + itoa(it.owner)
 		}
 		if groups[key] == nil {
 			order = append(order, key)
 		}
 		groups[key] = append(groups[key], i)
 	}
+	// Many photos can have the same name in the same month ("image.jpg"). The
+	// numbers that were found taken for one are not tried again for the next.
+	first := map[string]int{}
 	for _, key := range order {
 		members := groups[key]
+		own := map[string]bool{}
+		for _, i := range members { // two files of one photo never share a name
+			it := &p.items[i]
+			for n, base := 2, it.base; own[strings.ToLower(it.base)]; n++ {
+				it.base = fmt.Sprintf("%s_%d%s", stem(base), n, path.Ext(base))
+			}
+			own[strings.ToLower(it.base)] = true
+		}
 		folder := p.taken(&p.items[members[0]]).Local().Format("2006/2006-01")
-		for n := 1; ; n++ {
+		same := folder + "/" + strings.ToLower(p.items[members[0]].base)
+		skipped := false // a number whose file may belong to a photo further down
+		for n := max(first[same], 1); ; n++ {
 			free := true
 			rels := make([]string, len(members))
 			for k, i := range members {
@@ -590,8 +815,8 @@ func (p *plan) place(root string, m *manifest, report func(done, total int)) {
 				}
 				// A file of the same size may be ours from a run that was cut
 				// short; its content is compared before it is trusted.
-				if info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rels[k]))); err == nil && (!info.Mode().IsRegular() || info.Size() != it.size) {
-					free = false
+				if size, there := disk.look(rels[k]); there && size != it.size {
+					free, skipped = false, true
 					break
 				}
 				used[lower] = it.phone
@@ -599,6 +824,9 @@ func (p *plan) place(root string, m *manifest, report func(done, total int)) {
 			if free {
 				for k, i := range members {
 					p.items[i].rel = rels[k]
+				}
+				if !skipped {
+					first[same] = n + 1
 				}
 				break
 			}
@@ -610,12 +838,6 @@ func (p *plan) place(root string, m *manifest, report func(done, total int)) {
 				}
 			}
 		}
-		placed += len(members)
-		if report != nil && (placed%100 == 0 || placed == total) {
-			report(placed, total)
-		}
-	}
-	if report != nil && placed != total {
-		report(total, total)
+		tell(len(members))
 	}
 }

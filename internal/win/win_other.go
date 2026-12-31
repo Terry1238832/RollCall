@@ -27,8 +27,28 @@ func Free(dir string) int64 {
 	}
 }
 
+// Disk returns the block size of the drive and the largest file it can hold (0: no limit).
+func Disk(dir string) (block, largest int64) { return 1, 0 }
+
+// Move renames a file and fails if the new name is taken.
+func Move(from, to string) error {
+	if err := os.Link(from, to); err == nil {
+		return os.Remove(from)
+	} else if os.IsExist(err) {
+		return err
+	}
+	if _, err := os.Lstat(to); err == nil {
+		return os.ErrExist
+	}
+	return os.Rename(from, to)
+}
+
 func KeepAwake() func()         { return func() {} }
 func IsDiskFull(err error) bool { return errors.Is(err, syscall.ENOSPC) }
+
+// InUse reports whether another program is holding on to a file.
+func InUse(err error) bool { return false }
+
 func Pictures() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, "Pictures")

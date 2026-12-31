@@ -69,7 +69,7 @@ func (a *App) remember(udid, folder string) {
 	}
 }
 
-// look starts over: find the phone and count. fresh skips the saved scan cache.
+// look starts over: find the phone and count. fresh does not rely on an earlier count.
 func (a *App) look(fresh bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -83,6 +83,7 @@ func (a *App) look(fresh bool) {
 	e := engine.New(parent)
 	e.NoCache = fresh
 	if a.demo == nil {
+		e.Cache = a.Config
 		e.Recall = func(udid string) string { return a.folders()[udid] }
 		e.Remember = a.remember
 	}
@@ -262,7 +263,7 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) {
 	last, sent := "", time.Time{}
 	for {
 		data, err := a.snapshot()
-		if err == nil && (string(data) != last || time.Since(sent) > 3*time.Second) {
+		if err == nil && (string(data) != last || time.Since(sent) > time.Second) {
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 				return
 			}

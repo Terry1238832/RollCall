@@ -19,6 +19,9 @@ var (
 	ole32    = syscall.NewLazyDLL("ole32.dll")
 	mutex    = kernel32.NewProc("CreateMutexW")
 	freeDisk = kernel32.NewProc("GetDiskFreeSpaceExW")
+	cluster  = kernel32.NewProc("GetDiskFreeSpaceW")
+	volume   = kernel32.NewProc("GetVolumePathNameW")
+	about    = kernel32.NewProc("GetVolumeInformationW")
 	awake    = kernel32.NewProc("SetThreadExecutionState")
 	known    = shell32.NewProc("SHGetKnownFolderPath")
 	execute  = shell32.NewProc("ShellExecuteW")
@@ -26,20 +29,65 @@ var (
 	taskFree = ole32.NewProc("CoTaskMemFree")
 )
 
-// Free returns the free bytes where dir is or will be, or -1.
-func Free(dir string) int64 {
+// existing returns the folder dir is or will be in, or nil when there is no such drive.
+func existing(dir string) *uint16 {
 	for {
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			break
 		}
 		up := filepath.Dir(dir)
 		if up == dir {
-			return -1
+			return nil
 		}
 		dir = up
 	}
-	name, err := syscall.UTF16PtrFromString(dir)
+	name, _ := syscall.UTF16PtrFromString(dir)
+	return name
+}
+
+// Disk describes the drive dir is or will be on: the size of the blocks it
+// hands out, and the largest file it can hold (0 for no limit worth knowing).
+func Disk(dir string) (block, largest int64) {
+	name := existing(dir)
+	if name == nil {
+		return 1, 0
+	}
+	root := make([]uint16, 32768)
+	if ok, _, _ := volume.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&root[0])), uintptr(len(root))); ok == 0 {
+		return 1, 0
+	}
+	var sectors, bytes, free, all uint32
+	block = 1
+	if ok, _, _ := cluster.Call(uintptr(unsafe.Pointer(&root[0])), uintptr(unsafe.Pointer(&sectors)), uintptr(unsafe.Pointer(&bytes)), uintptr(unsafe.Pointer(&free)), uintptr(unsafe.Pointer(&all))); ok != 0 {
+		block = max(int64(sectors)*int64(bytes), 1)
+	}
+	var system [64]uint16
+	if ok, _, _ := about.Call(uintptr(unsafe.Pointer(&root[0])), 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(&system[0])), uintptr(len(system))); ok != 0 {
+		if kind := strings.ToUpper(syscall.UTF16ToString(system[:])); kind == "FAT" || kind == "FAT32" {
+			largest = 1<<32 - 1
+		}
+	}
+	return block, largest
+}
+
+// Move renames a file and fails if the new name is taken. os.Rename would
+// replace the file that has it.
+func Move(from, to string) error {
+	a, err := syscall.UTF16PtrFromString(from)
 	if err != nil {
+		return err
+	}
+	b, err := syscall.UTF16PtrFromString(to)
+	if err != nil {
+		return err
+	}
+	return syscall.MoveFile(a, b)
+}
+
+// Free returns the free bytes where dir is or will be, or -1.
+func Free(dir string) int64 {
+	name := existing(dir)
+	if name == nil {
 		return -1
 	}
 	var free uint64
@@ -64,7 +112,20 @@ func KeepAwake() func() {
 }
 
 func IsDiskFull(err error) bool {
-	return errors.Is(err, syscall.Errno(112)) || errors.Is(err, syscall.Errno(39))
+	// disk full, handle disk full, quota used up
+	return errors.Is(err, syscall.Errno(112)) || errors.Is(err, syscall.Errno(39)) || errors.Is(err, syscall.Errno(1295))
+}
+
+// InUse reports whether another program is holding on to a file. That often
+// passes by itself: a virus scanner looks at every new file for a moment.
+func InUse(err error) bool {
+	// access denied, sharing violation, lock violation, open in a mapping
+	for _, code := range []syscall.Errno{5, 32, 33, 1224} {
+		if errors.Is(err, code) {
+			return true
+		}
+	}
+	return false
 }
 
 // Pictures returns the user's Pictures folder, or a plain folder next to it when

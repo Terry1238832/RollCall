@@ -55,6 +55,11 @@ type Album struct {
 type AlbumYear struct {
 	Times []int64 `json:"times"`
 	Kinds string  `json:"kinds"` // one hex digit per square: 1 video, 2 favorite, 4 no date
+
+	// Only when a square stands for several photos: Times is its latest one,
+	// Ends its earliest, and Hours has a bit for every hour of the day in it.
+	Ends  []int64  `json:"ends,omitempty"`
+	Hours []uint32 `json:"hours,omitempty"`
 }
 
 type Day struct {
@@ -114,20 +119,36 @@ func (e *Engine) Album(now time.Time) *Album {
 			year = g.year
 			a.Years = append(a.Years, AlbumYear{})
 		}
-		ph := &p.photos[g.from]
-		at, ok := ph.clock()
-		kind := 0
-		if p.perCell == 1 && ph.Video {
-			kind |= 1
-		}
-		if p.perCell == 1 && ph.Favorite {
-			kind |= 2
-		}
-		if !ok {
-			kind |= 4
+		var last, first int64
+		var hours uint32
+		kind := 4
+		for k := g.from; k < g.to; k++ {
+			ph := &p.photos[k]
+			if p.perCell == 1 && ph.Video {
+				kind |= 1
+			}
+			// A square lights up for its favorite, unless that is a hidden one.
+			if ph.Favorite && (p.perCell == 1 || !ph.Hidden && !ph.Burst) {
+				kind |= 2
+			}
+			at, ok := ph.clock()
+			if !ok {
+				continue
+			}
+			if kind&4 != 0 || at > last {
+				last = at
+			}
+			if kind&4 != 0 || at < first {
+				first = at
+			}
+			kind &^= 4
+			hours |= 1 << ((at - floor(at, 1440)*1440) / 60)
 		}
 		y := &a.Years[len(a.Years)-1]
-		y.Times = append(y.Times, at)
+		y.Times = append(y.Times, last)
+		if p.perCell > 1 {
+			y.Ends, y.Hours = append(y.Ends, first), append(y.Hours, hours)
+		}
 		kinds = append(kinds, "01234567"[kind])
 	}
 	flush()

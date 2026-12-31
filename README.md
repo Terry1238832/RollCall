@@ -22,6 +22,7 @@ The exe is not signed, so Windows may warn you the first time. No phone at hand?
 - **Windows lock screen (`Win + L`)**: Pressing `Win + L` to lock Windows is safe. RollCall keeps the PC from sleeping automatically and continues copying in the background. Do **not** close a laptop lid, manually trigger Sleep/Hibernate, or unplug the cable, and keep laptops plugged into power.
 - **Local proxies & live updates**: The window streams live speed and progress over `127.0.0.1`. If you run a proxy tool, bypass `127.0.0.1` for instant updates (a polling fallback also keeps the window updating if SSE is buffered).
 - **Large videos & verification**: Every file is read back from disk for SHA-256 verification before a photo is marked arrived. While a large video is transferring or verifying, watch the live speed chart, total bytes transferred, and active-file progress bar to confirm ongoing activity.
+- **Saving to an external drive**: a drive formatted as FAT32 cannot hold files over 4 GB. RollCall skips and lists such videos and copies everything else. Drives with NTFS or exFAT have no such limit.
 
 ## What it does
 
@@ -31,14 +32,16 @@ The exe is not signed, so Windows may warn you the first time. No phone at hand?
 - When everything is here, you can save the wall as a picture. It has the colours, not your photos.
 - Every file is read back from the disk after writing and compared with what the phone sent.
 - "All are here" appears only when every item in the album is on the PC in its original size. If the album list can't be read, it never says so.
-- Pull the cable and plug it back in: it goes on. Reopening or upgrading loads the saved scan cache for instant resume (copying only what is left), and clicking Count again forces a full fresh scan.
+- Pull the cable and plug it back in: it goes on, and a large video goes on from where it stopped. Reopening the app copies only what is left.
+- When it is through, it looks whether the album on the phone has changed meanwhile. If so, it counts once more and brings the new photos too, and only then can it say "All are here".
+- The count is kept in the app's own settings folder, not among your photos. The next time, an unchanged album need not be counted again, and with a lot left to copy it simply goes on from the last count.
 - Live Photo clips, edited versions and edit data come along, under the same name as their photo.
 - It never overwrites a file, and it cannot delete or change anything on the phone. The code for that does not exist.
-- Everything stays on your PC. The app makes no internet connections. Only when you click "Get Apple Devices" does it open the Store.
+- Everything stays on your PC. The app makes no internet connections. Only when you click "Get Apple Devices" does it open the Store, and only when you click "Buy the author a coffee" does it open your browser.
 
 ## Status
 
-Version 0.2. The tests run against a simulated iPhone that speaks the real USB protocol, on Linux, under Wine and on Windows. So far it has been tried on one real iPhone: iPhone19,7 (Apple's model identifier) with iOS 27.2.1, on Windows 11. That was over 20,000 photos and videos, 98 GB, stopped partway and finished the next day, and everything arrived. Other models and iOS versions, and unplugging or locking the phone mid-copy, have not been tried on a real phone. If it gets stuck, open an issue and attach the text behind the Log link.
+Version 0.3. The tests run against a simulated iPhone that speaks the real USB protocol, on Linux, under Wine and on Windows. Large albums were tried in simulation: a 5 GB video cut off after 4 GB and continued, 30,000 files copied from start to finish, and the counting and the window with 400,000 to 500,000 photos, with the phone changing its album all the while. So far it has been tried on one real iPhone: iPhone19,7 (Apple's model identifier) with iOS 27.2.1 and 27.3.1, on Windows 11. That was over 20,000 photos and videos, 98 GB, stopped partway and finished the next day, and everything arrived. With version 0.3, while it brought the 435 files added since, the cable was pulled in the middle of a 495 MB video and plugged in again ten seconds later: it went on where it had stopped, and everything arrived. Those 435 files were compared with the ones on the phone byte by byte, and all were the same. Other models and iOS versions, and a phone that stays locked for long mid-copy, have not been tried on a real phone. If it gets stuck, open an issue and attach the text behind the Log link.
 
 ## Limits
 
