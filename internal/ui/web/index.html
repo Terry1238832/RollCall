@@ -74,31 +74,43 @@ h1{margin:0;font:600 36px/1.25 var(--board);letter-spacing:-.005em;text-wrap:bal
 #scan .steps span.done{opacity:.84;color:var(--now-deep)}
 #scan .steps span.on{opacity:1;color:var(--ink);font-weight:600}
 #scan .steps span.on::before{background:var(--now-deep);box-shadow:0 0 0 3px color-mix(in srgb,var(--now) 32%,transparent)}
-#meter{margin:10px 0 6px;max-width:640px;padding:11px 14px 12px;border-radius:10px;border:1px solid var(--line);background:color-mix(in srgb,var(--shell) 76%,transparent);backdrop-filter:blur(8px);box-shadow:0 8px 24px -18px rgb(8 14 34/.42);font-size:13px}
-.m-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+#meter{margin:8px 0 5px;max-width:660px;padding:9px 13px 10px;border-radius:10px;border:1px solid var(--line);background:color-mix(in srgb,var(--shell) 76%,transparent);backdrop-filter:blur(8px);box-shadow:0 8px 24px -18px rgb(8 14 34/.42);font-size:13px}
+.m-top{display:flex;align-items:baseline;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
 .m-rate{display:flex;align-items:baseline;gap:6px}
 .m-dot{width:8px;height:8px;border-radius:50%;background:var(--now-deep);align-self:center;margin-right:2px;flex:none}
 [data-motion=on] .m-dot{animation:pulseDot 1.8s ease-out infinite}
 #meter.verifying .m-dot{background:#e59a3a}
-#m-val{font:700 26px/1.05 var(--board);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
+#m-val{font:700 25px/1.05 var(--board);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
 .m-unit{font:600 13px/1 var(--board);color:var(--soft)}
 .m-tag{font-size:12px;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--now) 20%,transparent);color:var(--now-deep);font-weight:500;align-self:center;margin-left:4px}
 #meter.verifying .m-tag{background:color-mix(in srgb,#e59a3a 22%,transparent);color:#b76d12}
 @media (prefers-color-scheme:dark){#meter.verifying .m-tag{color:#f5bc69}}
 .m-tag:empty{display:none}
 .m-meta{display:flex;align-items:center;gap:12px;color:var(--soft);font-size:12.5px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
-.m-chart{position:relative;height:42px;margin:8px 0 7px;border-radius:6px;background:color-mix(in srgb,var(--ground) 56%,transparent);border:1px solid color-mix(in srgb,var(--line) 75%,transparent);overflow:hidden}
+.m-chart{position:relative;height:34px;margin:6px 0 6px;border-radius:6px;background:color-mix(in srgb,var(--ground) 56%,transparent);border:1px solid color-mix(in srgb,var(--line) 75%,transparent);overflow:hidden}
 #spark{display:block;width:100%;height:100%}
 .m-axis{position:absolute;right:6px;font:500 10.5px/1 var(--board);color:var(--soft);opacity:.78;pointer-events:none}
-.m-hi{top:4px} .m-lo{bottom:4px}
+.m-hi{top:3px} .m-lo{bottom:3px}
 .m-line{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-variant-numeric:tabular-nums}
 .m-line b{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m-line span{color:var(--soft);white-space:nowrap}
-.m-prog .bar{height:9px;margin-top:5px}
-.m-now{margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--line) 75%,transparent);font-size:12.5px}
-.m-now .bar{height:7px;margin-top:4px}
-.m-now p{margin:5px 0 0;color:var(--soft);font-size:12px}
-.m-now p:empty{display:none}
+.m-prog .bar{height:8px;margin-top:4px}
+.m-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin-top:7px;padding-top:7px;border-top:1px solid color-mix(in srgb,var(--line) 75%,transparent);min-height:30px}
+.m-slot{min-width:0;display:grid;gap:3px;font-size:12px}
+.m-slot.idle{opacity:.48}
+.m-head{display:flex;align-items:center;gap:5px;min-width:0}
+.m-sdot{width:6px;height:6px;border-radius:50%;background:var(--now-deep);flex:none}
+.m-slot.check .m-sdot{background:#e59a3a}
+.m-slot.stalled .m-sdot{background:#e59a3a}
+[data-motion=on] .m-slot.stalled .m-sdot{animation:blinkDot 1.1s ease-in-out infinite}
+.m-slot.idle .m-sdot{background:var(--line)}
+.m-sname{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.m-sstat{color:var(--soft);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11.5px}
+.m-slot.stalled .m-sstat,.m-slot.check .m-sstat{color:#b76d12}
+@media (prefers-color-scheme:dark){.m-slot.stalled .m-sstat,.m-slot.check .m-sstat{color:#f5bc69}}
+.m-slot .bar{height:5px;margin-top:0}
+#m-floose{margin:5px 0 0;color:var(--soft);font-size:12px}
+#m-floose:empty{display:none}
 #aside{margin:6px 0 0;color:var(--soft);font-size:13.5px;display:flex;flex-wrap:wrap;gap:5px 14px;align-items:center}
 #aside:empty{display:none}
 .tipbtn{border:1px solid var(--line);border-radius:4px;padding:1px 9px;font-size:12.5px;color:var(--soft);background:color-mix(in srgb,var(--cloud) 10%,transparent);transition:color .15s,border-color .15s}
@@ -175,6 +187,8 @@ h1{margin:0;font:600 36px/1.25 var(--board);letter-spacing:-.005em;text-wrap:bal
 #years b{font-weight:500;color:var(--ink)}
 #years li.full span{color:var(--ink)}
 #years li.full span::after{content:"";display:inline-block;width:9px;height:5px;margin:0 0 3px 7px;border:solid var(--now-deep);border-width:0 0 1.8px 1.8px;transform:rotate(-45deg)}
+#years li.active b{color:var(--now-deep);font-weight:600}
+#years li.active span{color:var(--ink)}
 #years li.cheer b{animation:cheer 1.6s var(--out)}
 @keyframes cheer{0%{color:var(--ink)}18%{color:var(--now-deep);transform:scale(1.28)}100%{color:var(--ink)}}
 #years b{transform-origin:0 50%}
@@ -244,10 +258,11 @@ i.x{background:linear-gradient(45deg,transparent 40%,var(--bad) 40% 60%,transpar
 @keyframes look{0%,100%{transform:translateX(-7px)}50%{transform:translateX(7px)}}
 @keyframes hop{0%,100%{transform:none}35%{transform:translateY(-16px)}}
 @keyframes pulseDot{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--now-deep) 50%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes blinkDot{0%,100%{opacity:.25}50%{opacity:1}}
 @keyframes shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(200%)}}
 [data-motion=off] *{transition-duration:.01s!important}[data-motion=off] .glow{transition-duration:1s!important}[data-motion=off] #loupe{transition:none}
-@media (max-width:700px){.day{grid-template-columns:44px minmax(0,1fr)}.told{grid-column:1/-1;padding:8px 0 0}#call{display:none}h1{font-size:29px}[data-stage=meet] h1{font-size:31px}[data-stage=meet] #phone{right:6%}}
-@media (max-height:680px){.m-chart{height:28px}#meter{padding:8px 12px}.say{padding-top:10px;padding-bottom:10px}}
+@media (max-width:700px){.m-slots{grid-template-columns:1fr}.day{grid-template-columns:44px minmax(0,1fr)}.told{grid-column:1/-1;padding:8px 0 0}#call{display:none}h1{font-size:29px}[data-stage=meet] h1{font-size:31px}[data-stage=meet] #phone{right:6%}}
+@media (max-height:680px){.m-chart{height:24px}#meter{padding:7px 11px}.say{padding-top:8px;padding-bottom:8px}}
 @media (max-height:640px){#play,#hours{display:none}.day{grid-template-columns:1fr;padding-block:8px}.told{grid-column:1;padding:0}.say{min-height:112px;padding-top:8px;padding-bottom:10px}}
 </style>
 </head>
@@ -255,7 +270,7 @@ i.x{background:linear-gradient(45deg,transparent 40%,var(--bad) 40% 60%,transpar
 <div class="glow"></div><div class="glow"></div>
 <div class="field" aria-hidden="true"><div></div></div>
 <header class="top"><strong id="name"></strong><span class="badge" id="badge" hidden></span><button class="link" id="leave" hidden></button><span class="space"></span><button class="link" id="support" hidden></button><button class="link" id="motion"></button><button class="link" id="log"></button><button class="link" id="lang"></button></header>
-<section class="say"><div><h1><span id="head"></span></h1><p class="sub" id="sub"></p><div id="scan" hidden><div class="steps" id="scanSteps"></div><div class="bar live" id="scanBar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div></div><div id="meter" hidden><div class="m-top"><div class="m-rate"><span class="m-dot"></span><strong id="m-val">0.0</strong><span class="m-unit" id="m-unit">MB/s</span><span class="m-tag" id="m-tag"></span></div><div class="m-meta"><span id="m-peak"></span><span id="m-eta"></span></div></div><div class="m-chart"><canvas id="spark"></canvas><span class="m-axis m-hi" id="m-hi"></span><span class="m-axis m-lo">0</span></div><div class="m-prog"><div class="m-line"><span id="m-bytes"></span><b id="m-pct"></b></div><div class="bar live" id="m-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div></div><div class="m-now" id="m-now" hidden><div class="m-line"><b id="m-file"></b><span id="m-fstat"></span></div><div class="bar" id="m-fbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><p id="m-floose"></p></div></div><p id="aside"></p><div id="tipbox" hidden></div><ul id="notes"></ul></div></section>
+<section class="say"><div><h1><span id="head"></span></h1><p class="sub" id="sub"></p><div id="scan" hidden><div class="steps" id="scanSteps"></div><div class="bar live" id="scanBar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div></div><div id="meter" hidden><div class="m-top"><div class="m-rate"><span class="m-dot"></span><strong id="m-val">0.0</strong><span class="m-unit" id="m-unit">MB/s</span><span class="m-tag" id="m-tag"></span></div><div class="m-meta"><span id="m-peak"></span><span id="m-eta"></span></div></div><div class="m-chart"><canvas id="spark"></canvas><span class="m-axis m-hi" id="m-hi"></span><span class="m-axis m-lo">0</span></div><div class="m-prog"><div class="m-line"><span id="m-bytes"></span><b id="m-pct"></b></div><div class="bar live" id="m-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div></div><div class="m-slots" id="m-slots"><div class="m-slot" id="ms0"><div class="m-head"><span class="m-sdot"></span><span class="m-sname"></span><span class="m-sstat"></span></div><div class="bar live"><i></i></div></div><div class="m-slot" id="ms1"><div class="m-head"><span class="m-sdot"></span><span class="m-sname"></span><span class="m-sstat"></span></div><div class="bar live"><i></i></div></div></div><p id="m-floose"></p></div><p id="aside"></p><div id="tipbox" hidden></div><ul id="notes"></ul></div></section>
 <div id="call" aria-hidden="true"></div>
 <div id="phone" data-face="sleep" data-wire="off" aria-hidden="true"><div id="stand"><svg viewBox="0 0 160 330">
   <g id="cable"><path class="wire" d="M80 372C80 430 118 446 214 446S330 470 420 468"/><path class="pulse" d="M80 372C80 430 118 446 214 446S330 470 420 468"/><rect class="tip" x="70" y="322" width="20" height="16" rx="4"/><rect class="grip" x="64" y="336" width="32" height="38" rx="8"/></g>
@@ -302,7 +317,8 @@ zh:{
   copying:(a,l)=>`到了 ${a} 张，还有 ${l} 张`,nearly:a=>`到了 ${a} 张，正在收尾`,
   tail:(all,a,n,big)=>`${all?"照片都到了":`到了 ${a} 张`}，还有最后 ${n} 个${big?"大":""}文件`,tailSub:(r,s,t)=>`正在拷，还剩 ${r}${s?`，每秒 ${s}，${t}`:""}`,tailCheck:"都拷过来了，正在从硬盘读回来核对一遍。",
   big:(n,p,c)=>c?`。这会儿在核对一个 ${n} 的大文件，${p}%`:`。这会儿在拷一个 ${n} 的大文件，${p}%`,loose:"手机里有这个文件，但相册没登记它，所以在手机相册里看不到。它也会一起拷过来。",verify:p=>`硬盘回读校验 ${p}%`,of:(a,b)=>`${a} / ${b}`,speed:(s,t)=>`每秒 ${s}，${t}`,starting:"正在建立传输…",
-  tagUsb:"USB 传输中",tagCheck:"硬盘回读校验中",tagStart:"准备传输",peak:s=>`峰值 ${s}`,doneBytes:(a,b)=>`已传 ${a} / ${b}`,fileCopy:(a,b,p)=>`拷贝中 ${a} / ${b} (${p}%)`,
+  tagUsb:"USB 传输中",tagCheck:"硬盘回读校验中",tagStart:"准备传输",peak:s=>`峰值 ${s}`,doneBytes:(a,b)=>`已传 ${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
+  slotWait:(a,b)=>`等待手机响应… ${a}/${b}`,slotRetry:(r,a,b)=>`重试第 ${r} 次 · ${a}/${b}`,slotCheck:p=>`核对 ${p}%`,slotIdle:"通道就绪",slotNext:"准备下一个…",
   secs:"不到 1 分钟",mins:n=>`大约还要 ${n} 分钟`,hours:(h,m)=>`大约还要 ${h} 小时 ${m} 分钟`,
   away:"电脑可按 Win+L 锁屏离开（别合盖/休眠、线别拔）；手机短时可息屏，超 1 小时请防自动锁屏。",late:"夜深了，去睡吧。电脑可按 Win+L 锁屏（别合盖/休眠）；传超 1 小时建议手机防锁屏或允许锁定访问配件。",bell:"拷完响一声",
   tipsLabel:"手机和电脑注意事项",
@@ -370,7 +386,8 @@ en:{
   copying:(a,l)=>`${a} arrived, ${l} to go`,nearly:a=>`${a} arrived, finishing up`,
   tail:(all,a,n,big)=>`${all?"Every photo is here":`${a} arrived`}, ${n} last ${big?"big ":""}file${n=="1"?"":"s"} to go`,tailSub:(r,s,t)=>`Copying, ${r} left${s?`, ${s} per second, ${t}`:""}`,tailCheck:"It is all on this PC. Reading it back from the disk to check it.",
   big:(n,p,c)=>c?`. Checking a ${n} file, ${p}%`:`. Now on a ${n} file, ${p}%`,loose:"This file is on the phone but not in its album, so you will not see it in Photos. It is copied too.",verify:p=>`Verifying on disk ${p}%`,of:(a,b)=>`${a} of ${b}`,speed:(s,t)=>`${s} per second, ${t}`,starting:"Starting transfer…",
-  tagUsb:"Transferring over USB",tagCheck:"Verifying on disk",tagStart:"Starting",peak:s=>`Peak ${s}`,doneBytes:(a,b)=>`${a} / ${b}`,fileCopy:(a,b,p)=>`Copying ${a} / ${b} (${p}%)`,
+  tagUsb:"Transferring over USB",tagCheck:"Verifying on disk",tagStart:"Starting",peak:s=>`Peak ${s}`,doneBytes:(a,b)=>`${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
+  slotWait:(a,b)=>`Waiting on phone… ${a}/${b}`,slotRetry:(r,a,b)=>`Retry #${r} · ${a}/${b}`,slotCheck:p=>`Verify ${p}%`,slotIdle:"Channel ready",slotNext:"Next file…",
   secs:"less than a minute left",mins:n=>`about ${n} min left`,hours:(h,m)=>`about ${h} h ${m} min left`,
   away:"Win+L lock is fine (don't sleep or close the lid). Short iPhone sleep is fine; for 1h+ exports, prevent auto-lock.",late:"It's late. Win+L is fine (don't close the lid or sleep). For 1h+ exports, keep the iPhone awake or allow locked USB accessories.",bell:"Ring when done",
   tipsLabel:"Phone & PC tips",
@@ -443,13 +460,13 @@ const soft=x=>1-(1-x)**4;
 function scanFrac(){
   const st=s.scanStage||"library",d=s.scanDone||0,tot=s.scanTotal||0,r=tot?clamp(d/tot,0,1):0;
   switch(st){
-    case"library":return .04+.10*(1-Math.exp(-(s.scanBytes||0)/2.5e7));
-    case"folders":return .14+.06*r;
-    case"files":return .20+.12*r;
-    case"edits":return .32+.10*r;
-    case"stat":return .42+.46*r;
-    case"match":return .88+.11*r;
-    default:return .05;
+    case"library":return .03+.19*(1-Math.exp(-(s.scanBytes||0)/1.2e8));
+    case"folders":return .22+.06*r;
+    case"files":return .28+.14*r;
+    case"edits":return .42+.10*r;
+    case"stat":return .52+.36*r;
+    case"match":return .88+.12*r;
+    default:return .03;
   }
 }
 function scanText(){
@@ -631,7 +648,7 @@ function frame(now){
   raf=0;if(now-last<6&&now>=last){wake();return} // a 240 Hz screen gets every other frame
   const dt=clamp(now-last,1,50);last=now;let busy=false;
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sheet.width,sheet.height);
-  if(count)busy=counting(dt)||busy;
+  if(count)busy=counting(dt,now)||busy;
   else if(wall&&lay){
     if(morph){busy=true;sorting(now)}
     else{
@@ -640,22 +657,48 @@ function frame(now){
       g.globalAlpha=1-veil*.84;g.drawImage(base,0,0);g.globalAlpha=1;
       if(veil>.01&&pick)picked();else if(!veil&&!sweep)pick=null;
       if(hot.size){busy=true;for(const[i,t0]of hot)land(i,(now-t0)/620)}
+      if(s&&s.phase=="copying"&&!s.pause&&s.activeCell>=0&&s.activeCell<wall.n&&!veil&&!sweep){
+        const bi=s.activeCell,bx=wall.x[bi]+lay.cell/2,by=wall.y[bi]+lay.cell/2;
+        const pulse=motionOn?.5+.5*Math.sin(now/240):.4,rad=Math.max(lay.cell*1.4,6*dpr)+pulse*4.5*dpr;
+        g.save();g.strokeStyle=ink.lit[wall.slot[bi]];g.lineWidth=Math.max(1.5,1.6*dpr);g.globalAlpha=.88-.45*pulse;
+        g.beginPath();g.arc(bx,by,rad,0,Math.PI*2);g.stroke();
+        g.globalAlpha=.95;g.fillStyle=ink.flash[wall.slot[bi]];
+        const dot=Math.max(lay.cell,4*dpr);g.fillRect(bx-dot/2,by-dot/2,dot,dot);g.restore();
+        if(motionOn)busy=true;
+      }
       if(sweep)busy=true;
     }
   }
   if(motes.length||air.dirty){busy=fly(now)||busy}
   if(busy)wake();
 }
-// Counting: a crisp, always-visible grid fills with colour while a daylight wave sweeps over it.
-function counting(dt){
-  const c=count,top=4*dpr,rows=Math.ceil(c.room/c.cols),w=c.cols+rows,move=!still();
-  c.now+=(c.n-c.now)*(1-Math.exp(-dt/220));if(Math.abs(c.n-c.now)<.4)c.now=c.n;
-  const n=Math.floor(c.now),band=Math.max(14,w*.26),at=((performance.now()/2600)%1.35-.18)*w;
+// Counting: actual sky-coloured squares pop in row by row as the phone is read,
+// with live assembling squares right at the frontier instead of an empty wave.
+function counting(dt,now){
+  const c=count,top=4*dpr,move=!still();
+  c.now+=(c.n-c.now)*(1-Math.exp(-dt/180));if(Math.abs(c.n-c.now)<.35)c.now=c.n;
+  const n=Math.floor(c.now),head=Math.min(c.room,n+8);
   for(let i=0;i<c.room;i++){
-    const x=i%c.cols,y=Math.floor(i/c.cols),d=move?at-x-y*.8:-1,k=d>0&&d<band?(1-d/band)**1.5:0,on=i<n;
+    const x=i%c.cols,y=Math.floor(i/c.cols),px=c.left+x*c.p,py=top+y*c.p;
     const slot=Math.min(SLOTS-1,x/c.cols*SLOTS|0);
-    if(on||k<.05){g.globalAlpha=on?.72:.24;g.fillStyle=on?ink.mid[slot]:ink.faint;g.fillRect(c.left+x*c.p,top+y*c.p,c.cell,c.cell)}
-    if(k>=.05){g.globalAlpha=k*(on?.98:.58);g.fillStyle=ink.lit[slot];g.fillRect(c.left+x*c.p,top+y*c.p,c.cell,c.cell)}
+    if(i<n){
+      if(!c.born[i])c.born[i]=now;
+      const age=move?clamp((now-c.born[i])/380,0,1):1;
+      if(age<1){
+        const sc=.3+.7*soft(age),s1=c.cell*sc,off=(c.cell-s1)/2;
+        g.globalAlpha=.96;g.fillStyle=age<.45?ink.flash[slot]:ink.lit[slot];
+        g.fillRect(px+off,py+off,s1,s1);
+      }else{
+        g.globalAlpha=.88;g.fillStyle=ink.lit[slot];g.fillRect(px,py,c.cell,c.cell);
+      }
+    }else if(i<head){
+      const phase=move?((now/520-(i-n)*.16)%1+1)%1:.5;
+      const pulse=Math.sin(phase*Math.PI),sc=.45+.55*pulse,s1=c.cell*sc,off=(c.cell-s1)/2;
+      g.globalAlpha=.22+.72*pulse;g.fillStyle=ink.lit[slot];
+      g.fillRect(px+off,py+off,s1,s1);
+    }else{
+      g.globalAlpha=.09;g.fillStyle=ink.faint;g.fillRect(px,py,c.cell,c.cell);
+    }
   }
   g.globalAlpha=1;return move||c.now<c.n;
 }
@@ -682,8 +725,8 @@ function picked(){
 function land(i,k){
   if(k>=1){hot.delete(i);return}
   if(k<0)return;
-  const e=soft(k),z=lay.cell,big=Math.max(z*1.9,9*dpr),r=(big-z)/2*(1-e);
-  g.globalAlpha=(1-e)*.9;g.fillStyle=ink.flash[wall.slot[i]];g.fillRect(wall.x[i]-r,wall.y[i]-r,z+2*r,z+2*r);g.globalAlpha=1;
+  const e=soft(k),z=lay.cell,big=Math.max(z*2.5,14*dpr),r=(big-z)/2*(1-e);
+  g.globalAlpha=(1-e)*.92;g.fillStyle=ink.flash[wall.slot[i]];g.fillRect(wall.x[i]-r,wall.y[i]-r,z+2*r,z+2*r);g.globalAlpha=1;
 }
 function settle(i){ // the square takes on what the program says about it
   const w=wall,was=w.shown[i],m=w.mark[i];if(was==m)return;
@@ -699,12 +742,40 @@ function cheer(k){
   const li=$("years").children[k];if(li){li.classList.remove("cheer");li.offsetWidth;li.classList.add("cheer")}
   if(y.year>1)callOut(t.yearDone(y.year,num(y.count)),4200);
 }
+// Auto-scroll the wall smoothly toward the active copying row unless the user scrolled manually.
+let userScrollAt=0,lastScrollAt=0;
+const wallBox=$("wall");
+for(const ev of ["wheel","touchstart","pointerdown"])wallBox.addEventListener(ev,()=>{userScrollAt=performance.now()},{passive:true});
+function followCell(idx){
+  if(!wall||!lay||idx<0||idx>=wall.n||!s||s.phase!="copying"||s.pause)return;
+  const now=performance.now();
+  if(now-userScrollAt<8000||now-lastScrollAt<750)return;
+  const cy=wall.y[idx]/dpr,top=wallBox.scrollTop,vh=wallBox.clientHeight;
+  if(wallBox.scrollHeight<=vh+4)return;
+  if(cy<top+16||cy>top+vh-24){
+    lastScrollAt=now;
+    wallBox.scrollTo({top:Math.max(0,cy-vh*.35),behavior:motionOn?"smooth":"auto"});
+  }
+}
+function burstCell(idx,count){
+  if(still()||!wall||!lay||idx<0||idx>=wall.n||motes.length>22)return;
+  const now=performance.now(),from=$("phone").getBoundingClientRect(),to=sheet.getBoundingClientRect(),low=wallBox.getBoundingClientRect();
+  const x1=(to.left+wall.x[idx]/dpr)*dpr,rawY=(to.top+wall.y[idx]/dpr)*dpr;
+  const y1=clamp(rawY,(low.top+8)*dpr,(low.bottom-8)*dpr);
+  const x0=(from.left+from.width/2)*dpr,y0=(from.top+from.height*.5)*dpr,far=Math.hypot(x1-x0,y1-y0);
+  const n=clamp(count,1,4);
+  for(let k=0;k<n;k++){
+    const jx=(Math.random()-.5)*14*dpr,jy=(Math.random()-.5)*8*dpr;
+    motes.push({i:-1,flash:idx,id:wall.id,t0:now+k*65,dur:480+far/dpr*.38,x0,y0,x1:x1+jx,y1:y1+jy,cx:x0+(x1-x0)*(.22+Math.random()*.22),cy:y0+(y1-y0)*(.72+Math.random()*.25)+32*dpr,turn:(Math.random()-.5)*5,c:ink.lit[wall.slot[idx]],seen:true});
+  }
+  lastMoteAt=now;look(x1/dpr,y1/dpr);screen(wall.slot[idx]);glow(wall.slot[idx]);wake();
+}
 // New arrivals leave the phone and fly to their squares.
 let lastMoteAt=0;
 function launch(list){
   const now=performance.now();
   if(still()||morph){list.forEach(settle);wake();return}
-  const from=$("phone").getBoundingClientRect(),to=sheet.getBoundingClientRect(),low=$("wall").getBoundingClientRect();
+  const from=$("phone").getBoundingClientRect(),to=sheet.getBoundingClientRect(),low=wallBox.getBoundingClientRect();
   let flyList=list;
   if(list.length>600){
     const picked=new Set(),step=Math.max(1,Math.floor(list.length/28));
@@ -719,10 +790,10 @@ function launch(list){
     const x1=(to.left+wall.x[i]/dpr)*dpr,rawY=(to.top+wall.y[i]/dpr)*dpr;
     const y1=clamp(rawY,(low.top+8)*dpr,(low.bottom-8)*dpr);
     const x0=(from.left+from.width/2)*dpr,y0=(from.top+from.height*.5)*dpr,far=Math.hypot(x1-x0,y1-y0);
-    motes.push({i,id:wall.id,t0:now+wait,dur:520+far/dpr*.42,x0,y0,x1,y1,cx:x0+(x1-x0)*(.2+Math.random()*.25),cy:y0+(y1-y0)*(.75+Math.random()*.3)+40*dpr,turn:(Math.random()-.5)*5,c:ink.lit[wall.slot[i]],seen:true});
+    motes.push({i,flash:-1,id:wall.id,t0:now+wait,dur:520+far/dpr*.42,x0,y0,x1,y1,cx:x0+(x1-x0)*(.2+Math.random()*.25),cy:y0+(y1-y0)*(.75+Math.random()*.3)+40*dpr,turn:(Math.random()-.5)*5,c:ink.lit[wall.slot[i]],seen:true});
   });
   lastMoteAt=now;
-  const i=flyList[flyList.length-1];look(to.left+wall.x[i]/dpr,clamp(to.top+wall.y[i]/dpr,low.top+8,low.bottom-8));
+  const i=flyList[flyList.length-1];followCell(i);look(to.left+wall.x[i]/dpr,clamp(to.top+wall.y[i]/dpr,low.top+8,low.bottom-8));
   screen(wall.slot[i]);glow(wall.slot[i]);
   if(!(wall.kind[i]&4)){const h=Math.floor(wall.hour[i]);callOut([`${day(Math.floor(wall.time[i]/1440))}${lang=="zh"?"，":", "}${t.part24(h)}`,t.here],0)}
   wake();
@@ -784,6 +855,22 @@ function drawSpark(){
   c.beginPath();c.arc(lx,ly,5.5*dpr,0,Math.PI*2);c.fillStyle=ink.dark?"rgba(143,196,236,.28)":"rgba(47,111,168,.22)";c.fill();
   c.beginPath();c.arc(lx,ly,2.6*dpr,0,Math.PI*2);c.fillStyle=accent;c.fill();
 }
+function renderSlot(id,item,idx){
+  const el=$(id),nameEl=el.querySelector(".m-sname"),statEl=el.querySelector(".m-sstat"),fb=el.querySelector(".bar");
+  if(!item){
+    el.className="m-slot idle";put(nameEl,idx===0?t.slotNext:t.slotIdle);put(statEl,"");
+    fb.style.setProperty("--got",0);fb.style.setProperty("--back",0);fb.classList.remove("check","live");
+    return;
+  }
+  const got=item.got/Math.max(1,item.size),p=part(item);
+  el.className="m-slot"+(item.check?" check":item.stalled?" stalled":"");
+  put(nameEl,item.name);
+  put(statEl,item.check?t.slotCheck(p):item.stalled?t.slotWait(size2(item.got),size2(item.size)):item.retry>0?t.slotRetry(item.retry,size2(item.got),size2(item.size)):t.fileCopy(size2(item.got),size2(item.size),p));
+  fb.style.setProperty("--got",item.check?1:got);
+  fb.style.setProperty("--back",item.check?item.back/Math.max(1,item.size):0);
+  fb.classList.toggle("check",!!item.check);
+  fb.classList.toggle("live",!item.check&&!item.stalled);
+}
 function meterPanel(){
   const box=$("meter"),on=s.phase=="copying"&&!s.pause;box.hidden=!on;if(!on)return;
   const now=performance.now();
@@ -803,32 +890,25 @@ function meterPanel(){
   put($("m-bytes"),t.doneBytes(size2(bytes),size2(s.need)));
   put($("m-pct"),(frac*100).toFixed(frac>=.995?0:1)+"%");
   const bar=$("m-bar");bar.style.setProperty("--got",frac);bar.setAttribute("aria-valuenow",Math.round(frac*100));
-  const n=s.now;
-  if((n?n.name:"")!==activeName){activeName=n?n.name:"";activeSince=now}
-  const showNow=!!n&&(tail()||n.size>=15e6||n.check||now-activeSince>1100);
-  const fn=$("m-now");fn.hidden=!showNow;
-  if(showNow){
-    const extra=s.active&&s.active.length>1&&s.active[1].size>=15e6?` · +${s.active[1].name}`:"";
-    const got=n.got/Math.max(1,n.size),p=part(n);
-    put($("m-file"),n.name+extra);
-    put($("m-fstat"),n.check?t.verify(p):t.fileCopy(size2(n.got),size2(n.size),p));
-    put($("m-floose"),n.loose?t.loose:"");
-    const fb=$("m-fbar");
-    fb.style.setProperty("--got",n.check?1:got);fb.style.setProperty("--back",n.check?n.back/Math.max(1,n.size):0);
-    fb.classList.toggle("check",n.check);fb.setAttribute("aria-valuenow",p);fb.setAttribute("aria-label",n.name);
-  }
+  const list=s.active&&s.active.length?s.active:(s.now?[s.now]:[]);
+  renderSlot("ms0",list[0]||null,0);
+  renderSlot("ms1",list[1]||null,1);
+  put($("m-floose"),tail()&&s.now&&s.now.loose?t.loose:"");
   drawSpark();
   // Stream gentle sky motes during large files so motion never stalls while bytes flow.
-  if(!s.checking&&!still()&&wall&&lay&&!morph&&motes.length<8&&now-lastMoteAt>560&&(disp>0||(n&&n.got>0))){
-    const target=showNow?$("m-fbar"):bar,z=target.getBoundingClientRect(),a=phone.getBoundingClientRect();
-    if(z.width>0&&a.width>0){
-      const ratio=showNow?(n.check?1:n.got/Math.max(1,n.size)):frac,slot=Math.min(SLOTS-1,ratio*SLOTS|0);
-      const x=z.left+z.width*clamp(ratio,.04,.98),y=z.top+z.height/2;
-      for(let k=0;k<2;k++){
-        const x0=(a.left+a.width/2)*dpr,y0=(a.top+a.height/2)*dpr,x1=x*dpr,y1=y*dpr;
-        motes.push({i:-1,id:wall.id,t0:now+k*150+Math.random()*60,dur:740,x0,y0,x1,y1,cx:x0+(x1-x0)*(.3+Math.random()*.2),cy:Math.min(y0,y1)-(10+Math.random()*30)*dpr,turn:(Math.random()-.5)*5,c:ink.lit[slot],seen:true});
+  if(!s.checking&&!still()&&wall&&lay&&!morph&&motes.length<8&&now-lastMoteAt>560&&(disp>0||list.some(x=>!x.stalled&&x.got>0))){
+    if(s.activeCell>=0&&s.activeCell<wall.n){
+      burstCell(s.activeCell,2);
+    }else{
+      const z=bar.getBoundingClientRect(),a=phone.getBoundingClientRect();
+      if(z.width>0&&a.width>0){
+        const slot=Math.min(SLOTS-1,frac*SLOTS|0),x=z.left+z.width*clamp(frac,.04,.98),y=z.top+z.height/2;
+        for(let k=0;k<2;k++){
+          const x0=(a.left+a.width/2)*dpr,y0=(a.top+a.height/2)*dpr,x1=x*dpr,y1=y*dpr;
+          motes.push({i:-1,flash:-1,id:wall.id,t0:now+k*150+Math.random()*60,dur:740,x0,y0,x1,y1,cx:x0+(x1-x0)*(.3+Math.random()*.2),cy:Math.min(y0,y1)-(10+Math.random()*30)*dpr,turn:(Math.random()-.5)*5,c:ink.lit[slot],seen:true});
+        }
+        lastMoteAt=now;look(x,y);screen(slot);wake();
       }
-      lastMoteAt=now;look(x,y);screen(slot);wake();
     }
   }
 }
@@ -836,12 +916,15 @@ const timers=new Set(),later=(f,ms)=>{const id=setTimeout(()=>{timers.delete(id)
 const alive=i=>wall&&i<wall.n;
 function fly(now){
   ag.setTransform(1,0,0,1,0,0);ag.clearRect(0,0,air.width,air.height);air.dirty=false;
+  const baseZ=lay?lay.cell:count?count.cell:5*dpr;
   for(let k=motes.length-1;k>=0;k--){
-    const m=motes[k];if(!wall||m.id!=wall.id){motes.splice(k,1);continue}
+    const m=motes[k];
+    const ok=m.id=="scan"?!!count:(!!wall&&m.id==wall.id);
+    if(!ok){motes.splice(k,1);continue}
     const e=(now-m.t0)/m.dur;if(e<0)continue;
-    if(e>=1){motes.splice(k,1);if(m.i>=0){settle(m.i);hot.set(m.i,now)}continue}
+    if(e>=1){motes.splice(k,1);if(m.i>=0&&wall){settle(m.i);hot.set(m.i,now)}else if(m.flash>=0&&alive(m.flash)){hot.set(m.flash,now)}continue}
     if(!m.seen)continue;
-    const at=u=>{u=u<0?0:u;const q=u*u*(3-2*u),v=1-q;return[v*v*m.x0+2*v*q*m.cx+q*q*m.x1,v*v*m.y0+2*v*q*m.cy+q*q*m.y1]},[x,y]=at(e),z=Math.max(lay.cell,(8-3*e)*dpr);
+    const at=u=>{u=u<0?0:u;const q=u*u*(3-2*u),v=1-q;return[v*v*m.x0+2*v*q*m.cx+q*q*m.x1,v*v*m.y0+2*v*q*m.cy+q*q*m.y1]},[x,y]=at(e),z=Math.max(baseZ,(8-3*e)*dpr);
     ag.strokeStyle=m.c;ag.lineCap="round";
     for(let j=1;j<=4;j++){const[a,b]=at(e-j*.028),[c,d]=at(e-(j-1)*.028);ag.globalAlpha=.34*(1-j/5);ag.lineWidth=z*(.8-j*.13);ag.beginPath();ag.moveTo(a,b);ag.lineTo(c,d);ag.stroke()}
     ag.globalAlpha=Math.min(1,e*7);ag.fillStyle=m.c;ag.setTransform(Math.cos(m.turn*(1-e)),Math.sin(m.turn*(1-e)),-Math.sin(m.turn*(1-e)),Math.cos(m.turn*(1-e)),x,y);ag.fillRect(-z/2,-z/2,z,z);ag.setTransform(1,0,0,1,0,0);
@@ -874,35 +957,70 @@ const labelsSoon=()=>{soon||=setTimeout(()=>{soon=0;labels()},120)};
 function labels(){
   if(!wall||!lay){$("years").replaceChildren();return}
   const box=$("years");while(box.children.length>wall.years.length)box.lastChild.remove();
+  const actY=s&&s.phase=="copying"&&!s.pause&&s.activeCell>=0&&s.activeCell<wall.n?wall.of[s.activeCell]:-1;
   wall.years.forEach((y,k)=>{
     let li=box.children[k];if(!li){li=made("li");li.append(made("b"),made("span"));box.append(li)}
     li.style.top=lay.rows[k]/dpr-3+"px";put(li.children[0],y.year>1?String(y.year):"");
     const full=y.here==y.n,got=full?y.count:Math.min(y.count-1,y.here*s.perCell);
-    put(li.children[1],full||!y.here?num(y.count):num(Math.max(0,got))+" / "+num(y.count));li.classList.toggle("full",full);
+    put(li.children[1],full||!y.here?num(y.count):num(Math.max(0,got))+" / "+num(y.count));li.classList.toggle("full",full);li.classList.toggle("active",k===actY);
   });
 }
 
+let prevArrived=-1,prevAlbum=0;
 function sync(){
   if(s.phase=="reading"){
-    wall=null;labels();
-    if(!count){measure();const left=52*dpr,p=Math.max(7*dpr,Math.round(Math.sqrt(Math.max(1,(W-left)*H)/2000))),gap=Math.max(1,Math.round(p*.2)),cols=Math.max(1,Math.floor((W-left)/p)),rows=Math.max(1,Math.floor((H-6*dpr)/p));count={n:0,now:0,p,left,cell:p-gap,cols,room:cols*rows};sized(H)}
-    count.n=Math.max(Math.round(scanFrac()*count.room),Math.min(s.found,count.room));wake();return;
+    wall=null;prevArrived=-1;labels();
+    if(!count){
+      measure();
+      const left=52*dpr,p=Math.max(7*dpr,Math.round(Math.sqrt(Math.max(1,(W-left)*H)/1600))),gap=Math.max(1,Math.round(p*.2)),cols=Math.max(1,Math.floor((W-left)/p)),rows=Math.max(1,Math.floor((H-6*dpr)/p)),room=cols*rows;
+      count={n:0,now:0,p,left,cell:p-gap,cols,room,born:new Float64Array(room),lastFly:0};sized(H);
+    }
+    const prevN=count.n,nextN=clamp(Math.round(scanFrac()*count.room),1,count.room);
+    count.n=Math.max(prevN,nextN);
+    const now=performance.now();
+    if(!still()&&count.n>0&&(count.n>prevN||now-count.lastFly>680)&&motes.length<12){
+      count.lastFly=now;
+      const idx=Math.min(count.room-1,Math.max(0,Math.floor(count.now)));
+      const x=idx%count.cols,y=Math.floor(idx/count.cols),slot=Math.min(SLOTS-1,x/count.cols*SLOTS|0);
+      const from=$("phone").getBoundingClientRect(),to=sheet.getBoundingClientRect();
+      if(from.width>0&&to.width>0){
+        const x0=(from.left+from.width/2)*dpr,y0=(from.top+from.height*.5)*dpr;
+        const x1=to.left*dpr+count.left+x*count.p+count.cell/2,y1=to.top*dpr+4*dpr+y*count.p+count.cell/2;
+        const far=Math.hypot(x1-x0,y1-y0);
+        motes.push({i:-1,flash:-1,id:"scan",t0:now,dur:460+far/dpr*.34,x0,y0,x1,y1,cx:x0+(x1-x0)*(.25+Math.random()*.2),cy:y0+(y1-y0)*(.7+Math.random()*.2)+28*dpr,turn:(Math.random()-.5)*4,c:ink.lit[slot],seen:true});
+        screen(slot);
+      }
+    }
+    wake();return;
   }
-  if(!s.total){count=wall=null;labels();wake();return}
+  if(!s.total){count=wall=null;prevArrived=-1;labels();wake();return}
   if(!album||album.id!=s.album){
     if(asked!=s.album){const id=asked=s.album;
       fetch("/album"+query).then(r=>r.json()).catch(()=>null).then(a=>{if(id!=asked)return;album=a&&a.id==id?a:{id,years:[],hours:Array(24).fill(0),today:[]};tales();draw()})}
     return;
   }
   const fits=wall&&wall.id==s.album&&wall.years.length==s.years.length&&wall.n==s.years.reduce((a,y)=>a+y.cells.length,0);
-  if(!fits){build();return}
+  if(!fits){prevArrived=s.arrived;prevAlbum=s.album;build();return}
+  if(prevAlbum!=s.album){prevAlbum=s.album;prevArrived=s.arrived}
   const news=[];
   s.years.forEach((y,k)=>{
     if(wall.cells[k]===y.cells)return;
     const was=wall.cells[k],from=wall.years[k].from;wall.cells[k]=y.cells;
-    for(let c=0;c<y.cells.length;c++)if(was[c]!==y.cells[c]){const i=from+c;wall.mark[i]=y.cells.charCodeAt(c);if(wall.mark[i]==35||wall.mark[i]==114)news.push(i);else settle(i)}
+    for(let c=0;c<y.cells.length;c++)if(was[c]!==y.cells[c]){
+      const i=from+c,prev=was.charCodeAt(c),cur=y.cells.charCodeAt(c);
+      wall.mark[i]=cur;
+      if(cur==35||cur==114||(s.phase=="copying"&&prev==46&&cur==111))news.push(i);
+      else settle(i);
+    }
   });
+  const delta=s.phase=="copying"&&prevArrived>=0&&s.arrived>prevArrived?s.arrived-prevArrived:0;
+  prevArrived=s.arrived;
   if(news.length)s.phase=="copying"||s.phase=="done"?launch(news):news.forEach(settle);
+  else if(delta>0){
+    const target=s.activeCell>=0&&s.activeCell<wall.n?s.activeCell:wall.shown.indexOf(46);
+    if(target>=0){followCell(target);burstCell(target,delta)}
+  }
+  if(s.phase=="copying"&&!s.pause&&s.activeCell>=0){followCell(s.activeCell);labelsSoon()}
   wake();
 }
 
@@ -1171,7 +1289,7 @@ $("lang").onclick=()=>{lang=lang=="zh"?"en":"zh";t=T[lang];try{localStorage.lang
 $("motion").onclick=()=>{motionOn=!motionOn;body.dataset.motion=motionOn?"on":"off";try{localStorage.motion=motionOn?"on":"off"}catch{}draw();wake()};
 $("log").onclick=()=>act("log");$("leave").onclick=()=>act("leave");$("support").onclick=support;
 let seen=0;
-new ResizeObserver(()=>{const w=innerWidth*1e4+innerHeight,slide=w==seen;seen=w;if(wall){place(slide);labels();wake()}else if(count){count=null;s&&sync()}drawSpark()}).observe($("wall"));
+new ResizeObserver(()=>{const w=innerWidth*1e4+innerHeight,slide=w==seen&&(!s||s.phase!="copying");seen=w;if(wall){place(slide);labels();wake()}else if(count){count=null;s&&sync()}drawSpark()}).observe($("wall"));
 addEventListener("resize",()=>{measure();drawSpark();wake()});
 night.addEventListener("change",()=>{dress();if(wall){place();wake()}drawSpark()});
 setInterval(()=>{if(!document.hidden)dress()},9e5);

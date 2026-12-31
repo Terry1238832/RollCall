@@ -17,14 +17,17 @@ var plans atomic.Int64
 func (p *plan) lay() {
 	p.id = plans.Add(1)
 	p.perCell = max((len(p.photos)+maxCells-1)/maxCells, 1)
+	p.groupOf = make([]int, len(p.photos))
 	for i := range p.photos {
 		year := p.photos[i].Taken.Local().Year()
 		if n := len(p.groups); n > 0 {
 			if g := &p.groups[n-1]; g.year == year && g.to-g.from < p.perCell {
 				g.to++
+				p.groupOf[i] = n - 1
 				continue
 			}
 		}
+		p.groupOf[i] = len(p.groups)
 		p.groups = append(p.groups, group{year, i, i + 1})
 	}
 }

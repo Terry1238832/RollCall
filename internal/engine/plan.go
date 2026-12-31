@@ -60,6 +60,7 @@ type plan struct {
 	id      int64
 	perCell int
 	groups  []group // the squares of the wall
+	groupOf []int   // photo index -> wall square index
 }
 
 func stem(name string) string { return strings.TrimSuffix(name, path.Ext(name)) }

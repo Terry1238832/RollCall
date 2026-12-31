@@ -115,7 +115,7 @@ func TestDemoEndToEndTelemetry(t *testing.T) {
 	}
 	page, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	for _, id := range []string{`id="meter"`, `id="spark"`, `id="scan"`, `id="tipbox"`, `id="motion"`} {
+	for _, id := range []string{`id="meter"`, `id="spark"`, `id="scan"`, `id="tipbox"`, `id="motion"`, `id="m-slots"`, `id="ms0"`, `id="ms1"`} {
 		if !strings.Contains(string(page), id) {
 			t.Fatalf("page missing %s", id)
 		}

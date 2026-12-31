@@ -63,32 +63,38 @@ type State struct {
 	Now       *Now    `json:"now"`                // the biggest file on its way
 	Active    []Now   `json:"active,omitempty"`   // all files currently in flight, largest first
 
-	Dest     string `json:"dest"`
-	Free     int64  `json:"free"`
-	OneDrive bool   `json:"oneDrive"`
-	Pause    string `json:"pause"`
-	Error    string `json:"error"`
-	Report   bool   `json:"report"`
-	Complete bool   `json:"complete"`
-	PerCell  int    `json:"perCell"`
-	Album    int64  `json:"album"` // which Album goes with this wall
-	Years    []Year `json:"years"`
+	Dest       string `json:"dest"`
+	Free       int64  `json:"free"`
+	OneDrive   bool   `json:"oneDrive"`
+	Pause      string `json:"pause"`
+	Error      string `json:"error"`
+	Report     bool   `json:"report"`
+	Complete   bool   `json:"complete"`
+	PerCell    int    `json:"perCell"`
+	Album      int64  `json:"album"`      // which Album goes with this wall
+	ActiveCell int    `json:"activeCell"` // current wall square index being copied, or -1
+	Years      []Year `json:"years"`
 }
 
 // Now is a file on its way: first it comes over, then it is read back and checked.
 type Now struct {
-	Name  string `json:"name"`
-	Size  int64  `json:"size"`
-	Got   int64  `json:"got"`
-	Back  int64  `json:"back"`
-	Check bool   `json:"check"`
-	Loose bool   `json:"loose"` // the album does not list it
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	Got     int64  `json:"got"`
+	Back    int64  `json:"back"`
+	Check   bool   `json:"check"`
+	Loose   bool   `json:"loose"`             // the album does not list it
+	Stalled bool   `json:"stalled,omitempty"` // no new bytes for >3.5s while waiting on phone
+	Retry   int    `json:"retry,omitempty"`   // retry attempt number (>0 when retrying)
+	Cell    int    `json:"cell"`              // wall square index, or -1 for loose files
 }
 
 type flight struct {
 	item      int
 	got, back atomic.Int64
 	check     atomic.Bool
+	lastAt    atomic.Int64 // unix milliseconds of last byte progress
+	retry     int
 }
 
 type Engine struct {
@@ -125,14 +131,17 @@ type Engine struct {
 	cancel    context.CancelFunc
 	flights   map[*flight]bool
 
-	bytes   atomic.Int64
-	waiting atomic.Int32
-	base    int64
+	bytes    atomic.Int64
+	waiting  atomic.Int32
+	lastCell atomic.Int32
+	base     int64
 }
 
 // New starts looking for a phone. parent is the folder that gets one subfolder per phone.
 func New(parent string) *Engine {
-	return &Engine{Timeout: 30 * time.Second, Poll: time.Second, Workers: 2, phase: "plug", parent: parent, flights: map[*flight]bool{}}
+	e := &Engine{Timeout: 15 * time.Second, Poll: time.Second, Workers: 2, phase: "plug", parent: parent, flights: map[*flight]bool{}}
+	e.lastCell.Store(-1)
+	return e
 }
 
 func (e *Engine) setPause(why string) {
@@ -333,6 +342,7 @@ func (e *Engine) Copy(lang string) {
 		return
 	}
 	e.cancel, e.phase, e.err, e.pause, e.speed, e.instSpeed, e.peakSpeed, e.changed, e.report = cancel, "copying", "", "", 0, 0, 0, 0, ""
+	e.lastCell.Store(-1)
 	e.mu.Unlock()
 
 	if e.Remember != nil {
@@ -503,7 +513,7 @@ func (e *Engine) checksOnly() bool {
 func (e *Engine) State() State {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := State{Phase: e.phase, Found: e.found, ScanStage: e.scanStage, ScanDone: e.scanDone, ScanTotal: e.scanTotal, ScanBytes: e.scanBytes, Error: e.err, Pause: e.pause, Changed: e.changed, Report: e.report != "", Bytes: max(e.bytes.Load(), 0), PerCell: 1, Years: []Year{}}
+	s := State{Phase: e.phase, Found: e.found, ScanStage: e.scanStage, ScanDone: e.scanDone, ScanTotal: e.scanTotal, ScanBytes: e.scanBytes, Error: e.err, Pause: e.pause, Changed: e.changed, Report: e.report != "", Bytes: max(e.bytes.Load(), 0), PerCell: 1, ActiveCell: -1, Years: []Year{}}
 	if e.phone != nil {
 		s.Phone = e.phone.Name
 	}
@@ -583,6 +593,7 @@ func (e *Engine) State() State {
 				s.Rest += it.size
 			}
 		}
+		nowMs := time.Now().UnixMilli()
 		for f := range e.flights {
 			it := &p.items[f.item]
 			if it.state != waiting {
@@ -590,19 +601,38 @@ func (e *Engine) State() State {
 			}
 			got := min(f.got.Load(), it.size)
 			s.Rest -= got
-			active := Now{Name: it.base, Size: it.size, Got: got, Back: min(f.back.Load(), it.size), Check: f.check.Load(), Loose: it.owner < 0}
+			cellIdx := -1
+			if it.owner >= 0 && it.owner < len(p.groupOf) {
+				cellIdx = p.groupOf[it.owner]
+			}
+			stalled := !f.check.Load() && nowMs-f.lastAt.Load() > 3500
+			active := Now{Name: it.base, Size: it.size, Got: got, Back: min(f.back.Load(), it.size), Check: f.check.Load(), Loose: it.owner < 0, Stalled: stalled, Retry: f.retry, Cell: cellIdx}
 			s.Active = append(s.Active, active)
 			if s.Now == nil || it.size > s.Now.Size {
 				n := active
 				s.Now = &n
 			}
 		}
+		// Active moving channels first, then largest first so the UI highlights live work.
 		sort.Slice(s.Active, func(a, b int) bool {
+			if s.Active[a].Stalled != s.Active[b].Stalled {
+				return !s.Active[a].Stalled
+			}
 			if s.Active[a].Size != s.Active[b].Size {
 				return s.Active[a].Size > s.Active[b].Size
 			}
 			return s.Active[a].Name < s.Active[b].Name
 		})
+		if c := int(e.lastCell.Load()); c >= 0 {
+			s.ActiveCell = c
+		} else {
+			for _, a := range s.Active {
+				if a.Cell >= 0 {
+					s.ActiveCell = a.Cell
+					break
+				}
+			}
+		}
 		s.Checking = e.checksOnly()
 		s.PeakSpeed = e.peakSpeed
 		if e.pause == "" {

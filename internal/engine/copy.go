@@ -58,7 +58,7 @@ func hashFile(ctx context.Context, name string, seen *atomic.Int64) (string, err
 
 // copyOne brings one file over. It only counts once the bytes read back from
 // this computer's disk are the bytes the phone sent.
-func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i int) (err error) {
+func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i, retry int) (err error) {
 	it := &e.plan.items[i]
 	target := filepath.Join(root, filepath.FromSlash(it.rel))
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -77,7 +77,8 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i int) (
 	if err != nil {
 		return localError{err}
 	}
-	fly := &flight{item: i}
+	fly := &flight{item: i, retry: retry}
+	fly.lastAt.Store(time.Now().UnixMilli())
 	e.mu.Lock()
 	e.flights[fly] = true
 	e.mu.Unlock()
@@ -112,6 +113,7 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i int) (
 		h.Write(data)
 		got += int64(len(data))
 		fly.got.Store(got)
+		fly.lastAt.Store(time.Now().UnixMilli())
 		e.bytes.Add(int64(len(data)))
 	}
 	if err := in.Close(); afc.IsConnError(err) {
@@ -121,6 +123,7 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i int) (
 		return errShort
 	}
 	fly.check.Store(true)
+	fly.lastAt.Store(time.Now().UnixMilli())
 	if err := out.Sync(); err != nil {
 		return localError{err}
 	}
@@ -162,6 +165,9 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i int) (
 	}
 	e.mu.Lock()
 	it.rel, it.size, it.mod, it.hash, it.state, it.why = rel, info.Size, info.Modified, sum, arrived, ""
+	if it.owner >= 0 && it.owner < len(e.plan.groupOf) {
+		e.lastCell.Store(int32(e.plan.groupOf[it.owner]))
+	}
 	e.mu.Unlock()
 	return nil
 }
@@ -236,7 +242,7 @@ func (e *Engine) worker(ctx context.Context, root string, queue <-chan int) erro
 					return err
 				}
 			}
-			err := e.copyOne(ctx, c, root, i)
+			err := e.copyOne(ctx, c, root, i, tries+broken)
 			if err == nil {
 				break
 			}
