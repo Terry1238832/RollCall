@@ -164,6 +164,7 @@ func (a *App) Serve(show func(url string)) error {
 		w.Write(page)
 	})
 	mux.HandleFunc("GET /events", a.events)
+	mux.HandleFunc("GET /state", a.state)
 	mux.HandleFunc("GET /album", func(w http.ResponseWriter, r *http.Request) {
 		e, _ := a.current()
 		w.Header().Set("Content-Type", "application/json")
@@ -214,6 +215,30 @@ func (a *App) finished() bool {
 	return !busy && quiet > 30*time.Minute
 }
 
+func (a *App) snapshot() ([]byte, error) {
+	e, demo := a.current()
+	return json.Marshal(struct {
+		engine.State
+		Demo    bool `json:"demo"`
+		Support bool `json:"support"`
+	}{e.State(), demo, supportLink("") != ""})
+}
+
+func (a *App) state(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	a.opened, a.bye = true, false
+	a.seen = time.Now()
+	a.mu.Unlock()
+	data, err := a.snapshot()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(data)
+}
+
 func (a *App) events(w http.ResponseWriter, r *http.Request) {
 	flush, ok := w.(http.Flusher)
 	if !ok {
@@ -231,15 +256,12 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) {
 	}()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.Header().Set("Connection", "keep-alive")
 	last, sent := "", time.Time{}
 	for {
-		e, demo := a.current()
-		data, err := json.Marshal(struct {
-			engine.State
-			Demo    bool `json:"demo"`
-			Support bool `json:"support"`
-		}{e.State(), demo, supportLink("") != ""})
-		if err == nil && (string(data) != last || time.Since(sent) > 10*time.Second) {
+		data, err := a.snapshot()
+		if err == nil && (string(data) != last || time.Since(sent) > 3*time.Second) {
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 				return
 			}

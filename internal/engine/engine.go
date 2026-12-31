@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,11 +26,15 @@ type Year struct {
 
 // State is everything the window shows.
 type State struct {
-	Phase   string `json:"phase"`
-	Phone   string `json:"phone"`
-	Known   bool   `json:"known"`
-	Found   int    `json:"found"`
-	Total   int    `json:"total"`
+	Phase     string `json:"phase"`
+	Phone     string `json:"phone"`
+	Known     bool   `json:"known"`
+	Found     int    `json:"found"`
+	ScanStage string `json:"scanStage,omitempty"` // "library", "folders", "files", "edits", "stat", "match"
+	ScanDone  int    `json:"scanDone,omitempty"`
+	ScanTotal int    `json:"scanTotal,omitempty"`
+	ScanBytes int64  `json:"scanBytes,omitempty"`
+	Total     int    `json:"total"`
 	Videos  int    `json:"videos"`
 	Arrived int    `json:"arrived"`
 	Cloud   int    `json:"cloud"`
@@ -46,13 +51,17 @@ type State struct {
 	Bursts  int    `json:"bursts"`  // burst frames nobody picked; counted and copied
 	Changed int    `json:"changed"` // copies found damaged by the last check
 
-	Bytes int64   `json:"bytes"`
-	Need  int64   `json:"need"`
-	Speed float64 `json:"speed"`
-	Left  int     `json:"left"` // seconds
-	Tail  int     `json:"tail"` // files this copy still has to finish
-	Rest  int64   `json:"rest"` // bytes this copy still has to fetch
-	Now   *Now    `json:"now"`  // the biggest file on its way
+	Bytes     int64   `json:"bytes"`
+	Need      int64   `json:"need"`
+	Speed     float64 `json:"speed"`
+	InstSpeed float64 `json:"instSpeed,omitempty"`
+	PeakSpeed float64 `json:"peakSpeed,omitempty"`
+	Checking  bool    `json:"checking,omitempty"` // all active workers are reading back from disk
+	Left      int     `json:"left"`               // seconds
+	Tail      int     `json:"tail"`               // files this copy still has to finish
+	Rest      int64   `json:"rest"`               // bytes this copy still has to fetch
+	Now       *Now    `json:"now"`                // the biggest file on its way
+	Active    []Now   `json:"active,omitempty"`   // all files currently in flight, largest first
 
 	Dest     string `json:"dest"`
 	Free     int64  `json:"free"`
@@ -91,24 +100,30 @@ type Engine struct {
 	Recall   func(udid string) string
 	Remember func(udid, folder string)
 
-	mu       sync.Mutex
-	phase    string
-	err      string
-	pause    string
-	found    int
-	phone    *phone.Phone
-	plan     *plan
-	manifest *manifest
-	root     string
-	parent   string
-	changed  int
-	report   string
-	lastNote string
-	speed    float64
-	free     int64
-	freeAt   time.Time
-	cancel   context.CancelFunc
-	flights  map[*flight]bool
+	mu        sync.Mutex
+	phase     string
+	err       string
+	pause     string
+	found     int
+	scanStage string
+	scanDone  int
+	scanTotal int
+	scanBytes int64
+	phone     *phone.Phone
+	plan      *plan
+	manifest  *manifest
+	root      string
+	parent    string
+	changed   int
+	report    string
+	lastNote  string
+	speed     float64
+	instSpeed float64
+	peakSpeed float64
+	free      int64
+	freeAt    time.Time
+	cancel    context.CancelFunc
+	flights   map[*flight]bool
 
 	bytes   atomic.Int64
 	waiting atomic.Int32
@@ -140,29 +155,57 @@ func (e *Engine) note(line string) {
 func (e *Engine) setPhase(p string) {
 	e.mu.Lock()
 	e.phase = p
+	if p != "reading" {
+		e.scanStage, e.scanDone, e.scanTotal, e.scanBytes = "", 0, 0, 0
+	}
 	e.mu.Unlock()
 }
 
 // Run finds the phone and counts its album. It returns once the count is done.
 func (e *Engine) Run(ctx context.Context) {
+	setScan := func(sp scanProgress) {
+		e.mu.Lock()
+		e.scanStage, e.scanDone, e.scanTotal, e.scanBytes = sp.stage, sp.done, sp.total, sp.bytes
+		if sp.found > e.found {
+			e.found = sp.found
+		}
+		e.mu.Unlock()
+	}
 	for ctx.Err() == nil {
 		p, err := phone.Find("")
 		if err == nil {
 			if err = p.Prepare(); err == nil {
 				e.mu.Lock()
 				e.phase, e.phone, e.found, e.err = "reading", p, 0, ""
+				e.scanStage, e.scanDone, e.scanTotal, e.scanBytes = "library", 0, 0, 0
 				e.mu.Unlock()
 				var pl *plan
-				if pl, err = scan(p, func(n int) { e.mu.Lock(); e.found = n; e.mu.Unlock() }); err == nil {
-					e.mu.Lock()
-					e.plan = pl
-					e.root = filepath.Join(e.parent, clean(p.Name))
+				if pl, err = scan(p, setScan); err == nil {
+					if ctx.Err() != nil {
+						return
+					}
+					root := filepath.Join(e.parent, clean(p.Name))
 					if e.Recall != nil {
 						if known := e.Recall(p.UDID); known != "" {
-							e.root = known
+							root = known
 						}
 					}
-					e.replan()
+					setScan(scanProgress{stage: "match", done: 0, total: len(pl.items), found: len(pl.items)})
+					m := openManifest(root, p.UDID)
+					pl.place(root, m, func(done, total int) {
+						setScan(scanProgress{stage: "match", done: done, total: total, found: len(pl.items)})
+					})
+					var have int64
+					for i := range pl.items {
+						if pl.items[i].state == arrived {
+							have += pl.items[i].size
+						}
+					}
+					e.mu.Lock()
+					e.plan, e.manifest, e.root = pl, m, root
+					e.changed, e.err, e.report, e.freeAt = 0, "", "", time.Time{}
+					e.bytes.Store(have)
+					e.scanStage, e.scanDone, e.scanTotal, e.scanBytes = "", 0, 0, 0
 					e.phase = "ready"
 					e.mu.Unlock()
 					s := e.State()
@@ -196,7 +239,7 @@ func (e *Engine) Run(ctx context.Context) {
 // replan works out where files go in the chosen folder and what is there already.
 func (e *Engine) replan() {
 	e.manifest = openManifest(e.root, e.phone.UDID)
-	e.plan.place(e.root, e.manifest)
+	e.plan.place(e.root, e.manifest, nil)
 	e.changed, e.err, e.report, e.freeAt = 0, "", "", time.Time{}
 	var have int64
 	for i := range e.plan.items {
@@ -289,7 +332,7 @@ func (e *Engine) Copy(lang string) {
 		e.mu.Unlock()
 		return
 	}
-	e.cancel, e.phase, e.err, e.pause, e.speed, e.changed, e.report = cancel, "copying", "", "", 0, 0, ""
+	e.cancel, e.phase, e.err, e.pause, e.speed, e.instSpeed, e.peakSpeed, e.changed, e.report = cancel, "copying", "", "", 0, 0, 0, 0, ""
 	e.mu.Unlock()
 
 	if e.Remember != nil {
@@ -419,16 +462,25 @@ func (e *Engine) meter() func() {
 			select {
 			case <-quit:
 				return
-			case <-time.After(time.Second):
+			case <-time.After(500 * time.Millisecond):
 			}
 			now, bytes := time.Now(), e.bytes.Load()
-			rate := float64(bytes-last) / now.Sub(at).Seconds()
+			dt := now.Sub(at).Seconds()
+			if dt <= 0 {
+				continue
+			}
+			rate := max(float64(bytes-last)/dt, 0)
 			last, at = bytes, now
 			e.mu.Lock()
+			checks := e.checksOnly()
+			e.instSpeed = rate
 			if e.speed == 0 {
-				e.speed = max(rate, 0)
-			} else if rate > 0 || !e.checksOnly() {
-				e.speed = 0.8*e.speed + 0.2*max(rate, 0)
+				e.speed = rate
+			} else if rate > 0 || !checks {
+				e.speed = 0.7*e.speed + 0.3*rate
+			}
+			if e.speed > e.peakSpeed {
+				e.peakSpeed = e.speed
 			}
 			e.mu.Unlock()
 		}
@@ -451,7 +503,7 @@ func (e *Engine) checksOnly() bool {
 func (e *Engine) State() State {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := State{Phase: e.phase, Found: e.found, Error: e.err, Pause: e.pause, Changed: e.changed, Report: e.report != "", Bytes: max(e.bytes.Load(), 0), PerCell: 1, Years: []Year{}}
+	s := State{Phase: e.phase, Found: e.found, ScanStage: e.scanStage, ScanDone: e.scanDone, ScanTotal: e.scanTotal, ScanBytes: e.scanBytes, Error: e.err, Pause: e.pause, Changed: e.changed, Report: e.report != "", Bytes: max(e.bytes.Load(), 0), PerCell: 1, Years: []Year{}}
 	if e.phone != nil {
 		s.Phone = e.phone.Name
 	}
@@ -538,9 +590,23 @@ func (e *Engine) State() State {
 			}
 			got := min(f.got.Load(), it.size)
 			s.Rest -= got
+			active := Now{Name: it.base, Size: it.size, Got: got, Back: min(f.back.Load(), it.size), Check: f.check.Load(), Loose: it.owner < 0}
+			s.Active = append(s.Active, active)
 			if s.Now == nil || it.size > s.Now.Size {
-				s.Now = &Now{Name: it.base, Size: it.size, Got: got, Back: min(f.back.Load(), it.size), Check: f.check.Load(), Loose: it.owner < 0}
+				n := active
+				s.Now = &n
 			}
+		}
+		sort.Slice(s.Active, func(a, b int) bool {
+			if s.Active[a].Size != s.Active[b].Size {
+				return s.Active[a].Size > s.Active[b].Size
+			}
+			return s.Active[a].Name < s.Active[b].Name
+		})
+		s.Checking = e.checksOnly()
+		s.PeakSpeed = e.peakSpeed
+		if e.pause == "" {
+			s.InstSpeed = e.instSpeed
 		}
 		if e.speed > 1 && e.pause == "" {
 			s.Speed = e.speed

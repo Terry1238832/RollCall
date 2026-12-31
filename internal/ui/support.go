@@ -9,7 +9,7 @@ import "strings"
 //
 // Any page that takes the money will do, e.g. "https://afdian.com/a/name".
 var support = map[string]string{
-	"zh": "",
+	"zh": "https://afdian.com/a/rollcall",
 	"en": "",
 }
 

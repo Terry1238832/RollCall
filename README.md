@@ -16,6 +16,13 @@ Copying iPhone photos in Explorer can stop halfway, and nothing tells you what i
 
 The exe is not signed, so Windows may warn you the first time. No phone at hand? The first screen has a demo.
 
+## Tips while exporting
+
+- **iPhone lock screen**: Brief auto-locking after export starts generally does not interrupt an active transfer, but staying locked for more than **1 hour** may trigger iOS USB Restricted Mode and disconnect the cable. For long exports, enable **Settings → Face ID & Passcode → Allow Access When Locked → Accessories**, or temporarily set Auto-Lock to **Never** with low screen brightness. If RollCall pauses and asks you to unlock, simply unlock the phone to resume—nothing already copied is lost.
+- **Windows lock screen (`Win + L`)**: Pressing `Win + L` to lock Windows is safe. RollCall keeps the PC from sleeping automatically and continues copying in the background. Do **not** close a laptop lid, manually trigger Sleep/Hibernate, or unplug the cable, and keep laptops plugged into power.
+- **Local proxies & live updates**: The window streams live speed and progress over `127.0.0.1`. If you run a proxy tool, bypass `127.0.0.1` for instant updates (a polling fallback also keeps the window updating if SSE is buffered).
+- **Large videos & verification**: Every file is read back from disk for SHA-256 verification before a photo is marked arrived. While a large video is transferring or verifying, watch the live speed chart, total bytes transferred, and active-file progress bar to confirm ongoing activity.
+
 ## What it does
 
 - Each square is one photo or video: arrived, not yet, only in iCloud, smaller copy only, or failed. In a very large album a square stands for a few, and the window says so.
@@ -31,7 +38,7 @@ The exe is not signed, so Windows may warn you the first time. No phone at hand?
 
 ## Status
 
-Version 0.1. The tests run against a simulated iPhone that speaks the real USB protocol, on Linux, under Wine and on Windows. So far it has been tried on one real iPhone: iPhone19,7 (Apple's model identifier) with iOS 27.2.1, on Windows 11. That was over 20,000 photos and videos, 98 GB, stopped partway and finished the next day, and everything arrived. Other models and iOS versions, and unplugging or locking the phone mid-copy, have not been tried on a real phone. If it gets stuck, open an issue and attach the text behind the Log link.
+Version 0.2. The tests run against a simulated iPhone that speaks the real USB protocol, on Linux, under Wine and on Windows. So far it has been tried on one real iPhone: iPhone19,7 (Apple's model identifier) with iOS 27.2.1, on Windows 11. That was over 20,000 photos and videos, 98 GB, stopped partway and finished the next day, and everything arrived. Other models and iOS versions, and unplugging or locking the phone mid-copy, have not been tried on a real phone. If it gets stuck, open an issue and attach the text behind the Log link.
 
 ## Limits
 

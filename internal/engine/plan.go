@@ -124,7 +124,15 @@ feed:
 	return first
 }
 
-func fetch(c *afc.Conn, from, to string) error {
+type scanProgress struct {
+	stage string
+	done  int
+	total int
+	found int
+	bytes int64
+}
+
+func fetch(c *afc.Conn, from, to string, onBytes func(int64)) error {
 	in, err := c.Open(from)
 	if err != nil {
 		return err
@@ -141,6 +149,9 @@ func fetch(c *afc.Conn, from, to string) error {
 			if _, err := out.Write(data); err != nil {
 				return err
 			}
+			if onBytes != nil {
+				onBytes(int64(len(data)))
+			}
 			continue
 		}
 		if closeErr := in.Close(); afc.IsConnError(closeErr) {
@@ -155,16 +166,25 @@ func fetch(c *afc.Conn, from, to string) error {
 
 // readLibrary copies the phone's album database to a temporary folder and reads
 // it there. The phone may be writing to it, so a torn copy is tried again.
-func readLibrary(c *afc.Conn) (*library.Library, error) {
+func readLibrary(c *afc.Conn, onBytes func(int64)) (*library.Library, error) {
 	var last error
 	for try := 0; try < 3; try++ {
 		dir, err := os.MkdirTemp("", "rollcall")
 		if err != nil {
 			return nil, err
 		}
+		var got int64
+		if onBytes != nil {
+			onBytes(0)
+		}
 		last = func() error {
 			for _, end := range []string{"", "-wal", "-shm"} {
-				err := fetch(c, "/PhotoData/Photos.sqlite"+end, filepath.Join(dir, "Photos.sqlite"+end))
+				err := fetch(c, "/PhotoData/Photos.sqlite"+end, filepath.Join(dir, "Photos.sqlite"+end), func(n int64) {
+					got += n
+					if onBytes != nil {
+						onBytes(got)
+					}
+				})
 				if err != nil && !(end != "" && errors.Is(err, afc.ErrNotFound)) {
 					return err
 				}
@@ -187,14 +207,22 @@ func readLibrary(c *afc.Conn) (*library.Library, error) {
 }
 
 // scan lists everything that has to end up on the computer.
-func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
+func scan(ph *phone.Phone, progress func(scanProgress)) (*plan, error) {
+	report := func(sp scanProgress) {
+		if progress != nil {
+			progress(sp)
+		}
+	}
 	c, err := ph.Dial()
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
 	p := &plan{known: true}
-	lib, err := readLibrary(c)
+	report(scanProgress{stage: "library"})
+	lib, err := readLibrary(c, func(n int64) {
+		report(scanProgress{stage: "library", bytes: n})
+	})
 	if err != nil {
 		if c.Broken() {
 			return nil, err
@@ -206,6 +234,7 @@ func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
 
 	// Folders: the camera folders, plus wherever else the album says it keeps
 	// originals. Photos that came down from iCloud are not in DCIM.
+	report(scanProgress{stage: "folders"})
 	folders := []string{}
 	seen := map[string]bool{}
 	add := func(d string) {
@@ -218,7 +247,7 @@ func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
 	if err != nil && !errors.Is(err, afc.ErrNotFound) {
 		return nil, err
 	}
-	for _, n := range names {
+	for idx, n := range names {
 		if strings.HasPrefix(n, ".") {
 			continue
 		}
@@ -229,6 +258,7 @@ func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
 		if err == nil && info.Dir {
 			add("DCIM/" + n)
 		}
+		report(scanProgress{stage: "folders", done: idx + 1, total: len(names)})
 	}
 	for _, a := range lib.Assets {
 		add(a.Dir)
@@ -236,21 +266,25 @@ func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
 
 	var mu sync.Mutex
 	found := []item{}
+	listedFolders := 0
+	report(scanProgress{stage: "files", done: 0, total: len(folders)})
 	err = each(ph, len(folders), func(c *afc.Conn, i int) error {
 		names, err := c.List("/" + folders[i])
 		if err != nil {
 			if afc.IsConnError(err) {
 				return err
 			}
-			return nil
 		}
 		mu.Lock()
-		defer mu.Unlock()
 		for _, n := range names {
 			if !strings.HasPrefix(n, ".") {
 				found = append(found, item{phone: folders[i] + "/" + n, owner: -1, state: waiting})
 			}
 		}
+		listedFolders++
+		done, count := listedFolders, len(found)
+		mu.Unlock()
+		report(scanProgress{stage: "files", done: done, total: len(folders), found: count})
 		return nil
 	})
 	if err != nil {
@@ -260,25 +294,32 @@ func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
 	// Edited versions live in a parallel tree, one folder per edited photo.
 	type edit struct{ folder, name string }
 	edits := []edit{}
+	mutDone := 0
 	err = each(ph, len(folders), func(c *afc.Conn, i int) error {
 		names, err := c.List("/PhotoData/Mutations/" + folders[i])
 		if err != nil {
 			if afc.IsConnError(err) {
 				return err
 			}
-			return nil
 		}
 		mu.Lock()
-		defer mu.Unlock()
 		for _, n := range names {
 			edits = append(edits, edit{folders[i], n})
 		}
+		mutDone++
+		done, count := mutDone, len(found)
+		mu.Unlock()
+		report(scanProgress{stage: "edits", done: done, total: len(folders), found: count})
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	rendered := map[string]string{} // edited file on the phone -> the photo it belongs to
+	editDone := 0
+	if len(edits) > 0 {
+		report(scanProgress{stage: "edits", done: 0, total: len(edits), found: len(found)})
+	}
 	err = each(ph, len(edits), func(c *afc.Conn, i int) error {
 		folder := "PhotoData/Mutations/" + edits[i].folder + "/" + edits[i].name + "/Adjustments"
 		names, err := c.List("/" + folder)
@@ -286,16 +327,20 @@ func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
 			if afc.IsConnError(err) {
 				return err
 			}
-			return nil
 		}
 		mu.Lock()
-		defer mu.Unlock()
 		for _, n := range names {
 			if strings.EqualFold(stem(n), "FullSizeRender") {
 				file := folder + "/" + n
 				rendered[file] = strings.ToUpper(edits[i].folder + "/" + edits[i].name)
 				found = append(found, item{phone: file, owner: -1, state: waiting})
 			}
+		}
+		editDone++
+		done, count := editDone, len(found)
+		mu.Unlock()
+		if done%20 == 0 || done == len(edits) {
+			report(scanProgress{stage: "edits", done: done, total: len(edits), found: count})
 		}
 		return nil
 	})
@@ -305,21 +350,24 @@ func scan(ph *phone.Phone, progress func(int)) (*plan, error) {
 
 	keep := make([]bool, len(found))
 	done := 0
+	report(scanProgress{stage: "stat", done: 0, total: len(found), found: len(found)})
 	err = each(ph, len(found), func(c *afc.Conn, i int) error {
 		info, err := c.Stat("/" + found[i].phone)
 		if afc.IsConnError(err) {
 			return err
 		}
 		mu.Lock()
-		defer mu.Unlock()
 		if err == nil && !info.Dir {
 			keep[i], found[i].size, found[i].mod, found[i].made = true, info.Size, info.Modified, info.Created
 		} else if err != nil && !errors.Is(err, afc.ErrNotFound) {
 			// The phone lists it but will not describe it. Keep it, so it shows up as a failure.
 			keep[i], found[i].size = true, -1
 		}
-		if done++; done%50 == 0 || done == len(found) {
-			progress(done)
+		done++
+		n := done
+		mu.Unlock()
+		if n%25 == 0 || n == len(found) {
+			report(scanProgress{stage: "stat", done: n, total: len(found), found: n})
 		}
 		return nil
 	})
@@ -440,13 +488,17 @@ func clean(name string) string {
 
 // place gives every file its spot under root. Files that belong together get
 // the same name, and nothing that is already there is ever overwritten.
-func (p *plan) place(root string, m *manifest) {
+func (p *plan) place(root string, m *manifest, report func(done, total int)) {
 	used := map[string]string{} // lower-case relative path -> phone path
 	for phonePath, r := range m.records {
 		used[strings.ToLower(r.Rel)] = phonePath
 	}
 	groups := map[string][]int{}
 	order := []string{}
+	total, placed := len(p.items), 0
+	if report != nil {
+		report(0, total)
+	}
 	for i := range p.items {
 		it := &p.items[i]
 		it.state, it.why, it.rel, it.hash = waiting, "", "", ""
@@ -457,6 +509,10 @@ func (p *plan) place(root string, m *manifest) {
 			it.rel = r.Rel
 			if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(r.Rel))); err == nil && info.Size() == it.size {
 				it.state, it.hash = arrived, r.SHA
+			}
+			placed++
+			if report != nil && (placed%100 == 0 || placed == total) {
+				report(placed, total)
 			}
 			continue
 		}
@@ -509,5 +565,12 @@ func (p *plan) place(root string, m *manifest) {
 				}
 			}
 		}
+		placed += len(members)
+		if report != nil && (placed%100 == 0 || placed == total) {
+			report(placed, total)
+		}
+	}
+	if report != nil && placed != total {
+		report(total, total)
 	}
 }

@@ -309,7 +309,12 @@ func TestStopAndGoOn(t *testing.T) {
 	many(r, 40)
 	r.phone.BytesPerSec = 20_000_000
 	e := r.start()
-	go func() { time.Sleep(150 * time.Millisecond); e.Stop() }()
+	go func() {
+		for i := 0; i < 2000 && e.State().Arrived == 0; i++ {
+			time.Sleep(5 * time.Millisecond)
+		}
+		e.Stop()
+	}()
 	s := r.copied(e)
 	if s.Phase != "ready" || s.Complete || s.Arrived == 0 || s.Arrived == 40 {
 		t.Fatalf("%+v", s)
@@ -454,9 +459,45 @@ func TestLastBigFileIsNamed(t *testing.T) {
 		if s.Complete || s.Tail != 1 || s.Now.Name != "IMG_0001.MOV" || !s.Now.Loose || s.Now.Size != 24<<20 {
 			t.Fatalf("complete %v, tail %d, now %+v", s.Complete, s.Tail, *s.Now)
 		}
+		if len(s.Active) != 1 || s.Active[0].Name != "IMG_0001.MOV" {
+			t.Fatalf("active %+v", s.Active)
+		}
 		if s.Rest > last || s.Rest != s.Now.Size-s.Now.Got || (s.Now.Check && s.Rest != 0) {
 			t.Fatalf("rest %d after %d, now %+v", s.Rest, last, *s.Now)
 		}
 		last = s.Rest
+	}
+}
+
+func TestScanReportsStagesAndClearsWhenReady(t *testing.T) {
+	r := newRig(t)
+	many(r, 80)
+	e := New(r.root)
+	e.Poll, e.Timeout = 20*time.Millisecond, 5*time.Second
+	r.phone.BytesPerSec = 512 << 10
+	done := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	go func() {
+		e.Run(ctx)
+		close(done)
+	}()
+	stages := map[string]bool{}
+	for {
+		select {
+		case <-done:
+			s := e.State()
+			if s.Phase != "ready" || s.Total != 80 || s.ScanStage != "" || s.ScanTotal != 0 {
+				t.Fatalf("final state %+v", s)
+			}
+			if len(stages) == 0 {
+				t.Fatal("expected to observe at least one scan stage")
+			}
+			return
+		case <-time.After(1 * time.Millisecond):
+			if s := e.State(); s.Phase == "reading" && s.ScanStage != "" {
+				stages[s.ScanStage] = true
+			}
+		}
 	}
 }
