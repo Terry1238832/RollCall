@@ -87,10 +87,10 @@ h1{margin:0;font:600 36px/1.25 var(--board);letter-spacing:-.005em;text-wrap:bal
 @media (prefers-color-scheme:dark){#meter.verifying .m-tag{color:#f5bc69}}
 .m-tag:empty{display:none}
 .m-meta{display:flex;align-items:center;gap:12px;color:var(--soft);font-size:12.5px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
-.m-chart{position:relative;height:34px;margin:6px 0 6px;border-radius:6px;background:color-mix(in srgb,var(--ground) 56%,transparent);border:1px solid color-mix(in srgb,var(--line) 75%,transparent);overflow:hidden}
+.m-chart{position:relative;height:40px;margin:6px 0 6px;border-radius:6px;background:color-mix(in srgb,var(--ground) 56%,transparent);border:1px solid color-mix(in srgb,var(--line) 75%,transparent);overflow:hidden}
 #spark{display:block;width:100%;height:100%}
-.m-axis{position:absolute;right:6px;font:500 10.5px/1 var(--board);color:var(--soft);opacity:.78;pointer-events:none}
-.m-hi{top:3px} .m-lo{bottom:3px}
+.m-axis{position:absolute;right:6px;font:500 10.5px/1 var(--board);color:var(--soft);opacity:.82;pointer-events:none}
+.m-hi{top:4px} .m-lo{bottom:4px}
 .m-line{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-variant-numeric:tabular-nums}
 .m-line b{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m-line span{color:var(--soft);white-space:nowrap}
@@ -319,9 +319,9 @@ zh:{
   copying:(a,l)=>`到了 ${a} 张，还有 ${l} 张`,nearly:a=>`到了 ${a} 张，正在收尾`,
   tail:(all,a,n,big)=>`${all?"照片都到了":`到了 ${a} 张`}，还有最后 ${n} 个${big?"大":""}文件`,tailSub:(r,s,t)=>`正在拷，还剩 ${r}${s?`，每秒 ${s}，${t}`:""}`,tailCheck:"都拷过来了，正在从硬盘读回来核对一遍。",
   big:(n,p,c)=>c?`。这会儿在核对一个 ${n} 的大文件，${p}%`:`。这会儿在拷一个 ${n} 的大文件，${p}%`,loose:"手机里有这个文件，但相册没登记它，所以在手机相册里看不到。它也会一起拷过来。",verify:p=>`硬盘回读校验 ${p}%`,of:(a,b)=>`${a} / ${b}`,speed:(s,t)=>`每秒 ${s}，${t}`,starting:"正在建立传输…",
-  tagUsb:"USB 传输中",tagCheck:"硬盘回读校验中",tagStart:"准备传输",peak:s=>`峰值 ${s}`,doneBytes:(a,b)=>`已传 ${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
+  tagUsb:"USB 传输中",tagCheck:"硬盘回读校验中",tagStart:"准备传输",peakRate:s=>`峰值 ${s}`,doneBytes:(a,b)=>`已传 ${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
   slotWait:(a,b)=>`等待手机响应… ${a}/${b}`,slotRetry:(r,a,b)=>`重试第 ${r} 次 · ${a}/${b}`,slotCheck:p=>`核对 ${p}%`,slotIdle:"通道就绪",slotNext:"准备下一个…",
-  secs:"不到 1 分钟",mins:n=>`大约还要 ${n} 分钟`,hours:(h,m)=>`大约还要 ${h} 小时 ${m} 分钟`,
+  secs:"不到 1 分钟",mins:n=>`大约还要 ${n} 分钟`,etaHours:(h,m)=>`大约还要 ${h} 小时 ${m} 分钟`,
   away:"电脑可按 Win+L 锁屏离开（别合盖/休眠、线别拔）；手机短时可息屏，超 1 小时请防自动锁屏。",late:"夜深了，去睡吧。电脑可按 Win+L 锁屏（别合盖/休眠）；传超 1 小时建议手机防锁屏或允许锁定访问配件。",bell:"拷完响一声",
   tipsLabel:"手机和电脑注意事项",
   tips:[
@@ -390,9 +390,9 @@ en:{
   copying:(a,l)=>`${a} arrived, ${l} to go`,nearly:a=>`${a} arrived, finishing up`,
   tail:(all,a,n,big)=>`${all?"Every photo is here":`${a} arrived`}, ${n} last ${big?"big ":""}file${n=="1"?"":"s"} to go`,tailSub:(r,s,t)=>`Copying, ${r} left${s?`, ${s} per second, ${t}`:""}`,tailCheck:"It is all on this PC. Reading it back from the disk to check it.",
   big:(n,p,c)=>c?`. Checking a ${n} file, ${p}%`:`. Now on a ${n} file, ${p}%`,loose:"This file is on the phone but not in its album, so you will not see it in Photos. It is copied too.",verify:p=>`Verifying on disk ${p}%`,of:(a,b)=>`${a} of ${b}`,speed:(s,t)=>`${s} per second, ${t}`,starting:"Starting transfer…",
-  tagUsb:"Transferring over USB",tagCheck:"Verifying on disk",tagStart:"Starting",peak:s=>`Peak ${s}`,doneBytes:(a,b)=>`${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
+  tagUsb:"Transferring over USB",tagCheck:"Verifying on disk",tagStart:"Starting",peakRate:s=>`Peak ${s}`,doneBytes:(a,b)=>`${a} / ${b}`,fileCopy:(a,b,p)=>`${a} / ${b} (${p}%)`,
   slotWait:(a,b)=>`Waiting on phone… ${a}/${b}`,slotRetry:(r,a,b)=>`Retry #${r} · ${a}/${b}`,slotCheck:p=>`Verify ${p}%`,slotIdle:"Channel ready",slotNext:"Next file…",
-  secs:"less than a minute left",mins:n=>`about ${n} min left`,hours:(h,m)=>`about ${h} h ${m} min left`,
+  secs:"less than a minute left",mins:n=>`about ${n} min left`,etaHours:(h,m)=>`about ${h} h ${m} min left`,
   away:"Win+L lock is fine (don't sleep or close the lid). Short iPhone sleep is fine; for 1h+ exports, prevent auto-lock.",late:"It's late. Win+L is fine (don't close the lid or sleep). For 1h+ exports, keep the iPhone awake or allow locked USB accessories.",bell:"Ring when done",
   tipsLabel:"Phone & PC tips",
   tips:[
@@ -446,7 +446,7 @@ const size2=b=>b>=2**40?(b/2**40).toFixed(2)+" TB":b>=2**30?(b/2**30).toFixed(2)
 const fmtSpeed=bps=>!(bps>0)?["0.0","MB/s"]:bps<1048576?[String(Math.max(1,Math.round(bps/1024))),"KB/s"]:[(bps/1048576)>=100?String(Math.round(bps/1048576)):(bps/1048576).toFixed(1),"MB/s"];
 const speedStr=bps=>{const[v,u]=fmtSpeed(bps);return v+" "+u};
 const act=(what,text=lang)=>fetch(`/do/${what}${query}`,{method:"POST",body:text}).catch(()=>{});
-const time=n=>n<60?t.secs:n<3600?t.mins(Math.round(n/60)):t.hours(Math.floor(n/3600),Math.round(n%3600/60));
+const time=n=>{if(n<60)return t.secs;const m=Math.round(n/60);return m<60?t.mins(m):t.etaHours(Math.floor(m/60),m%60)};
 const waiting=()=>s.total-s.arrived-s.cloud-s.reduced-s.failed;
 // All photos are here, but something big is still on its way.
 const tail=()=>s.phase=="copying"&&!waiting()&&s.tail>0&&(s.rest>=5e7||!!s.now&&s.now.size>=5e7);
@@ -612,7 +612,7 @@ function sized(tall){
 function build(){
   const from=count&&{n:count.n,cols:count.cols,p:count.p,cell:count.cell};count=null;
   const n=s.years.reduce((a,y)=>a+y.cells.length,0);
-  const w={id:s.album,n,years:s.years.map(y=>({year:y.year,count:y.count,from:0,n:y.cells.length,here:0})),x:new Float32Array(n),y:new Float32Array(n),slot:new Uint8Array(n),hour:new Float32Array(n),time:new Float64Array(n),kind:new Uint8Array(n),of:new Uint8Array(n),mark:new Uint8Array(n),shown:new Uint8Array(n)};
+  const w={id:s.album,n,years:s.years.map(y=>({year:y.year,count:y.count,from:0,n:y.cells.length,here:0})),x:new Float32Array(n),y:new Float32Array(n),slot:new Uint8Array(n),hour:new Float32Array(n),time:new Float64Array(n),kind:new Uint8Array(n),of:new Uint16Array(n),mark:new Uint8Array(n),shown:new Uint8Array(n)};
   let i=0;
   s.years.forEach((y,k)=>{
     w.years[k].from=i;const a=album.years[k]||{times:[],kinds:""};
@@ -651,8 +651,8 @@ function recell(i){bg.clearRect(wall.x[i],wall.y[i],lay.cell,lay.cell);cell(bg,i
 
 let raf=0,last=0;
 const wake=()=>{raf||=requestAnimationFrame(frame)};
-function frame(now){
-  raf=0;if(now-last<6&&now>=last){wake();return} // a 240 Hz screen gets every other frame
+function frame(){
+  raf=0;const now=performance.now();if(now-last<6&&now>=last){wake();return} // a 240 Hz screen gets every other frame
   const dt=clamp(now-last,1,50);last=now;let busy=false;
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sheet.width,sheet.height);
   if(count)busy=counting(dt,now)||busy;
@@ -833,7 +833,7 @@ function drawSpark(){
   const pts=speedHist.length?speedHist:[0];
   const maxVal=Math.max(...pts,sparkPeak*.5,1048576),ceil=niceCeil(maxVal);
   put($("m-hi"),speedStr(ceil));
-  const padT=5*dpr,padB=3*dpr,padR=4*dpr,usableH=h-padT-padB,usableW=w-padR;
+  const padT=6*dpr,padB=4*dpr,padR=54*dpr,usableH=h-padT-padB,usableW=Math.max(8*dpr,w-padR);
   // Faint mid guide line
   c.strokeStyle=ink.dark?"rgba(141,152,182,.16)":"rgba(109,120,148,.16)";
   c.lineWidth=Math.max(1,dpr);c.setLineDash([3*dpr,4*dpr]);
@@ -891,7 +891,7 @@ function meterPanel(){
   put($("m-val"),val);put($("m-unit"),unit);
   box.classList.toggle("verifying",!!s.checking);
   put($("m-tag"),s.checking?t.tagCheck:disp>0?t.tagUsb:t.tagStart);
-  put($("m-peak"),sparkPeak>1024?t.peak(speedStr(sparkPeak)):"");
+  put($("m-peak"),sparkPeak>1024?t.peakRate(speedStr(sparkPeak)):"");
   put($("m-eta"),s.speed>1?time(s.left):"");
   const need=Math.max(1,s.need),bytes=Math.min(s.bytes,need),frac=clamp(bytes/need,0,1);
   put($("m-bytes"),t.doneBytes(size2(bytes),size2(s.need)));
@@ -922,6 +922,7 @@ function meterPanel(){
 const timers=new Set(),later=(f,ms)=>{const id=setTimeout(()=>{timers.delete(id);f()},ms);timers.add(id)};
 const alive=i=>wall&&i<wall.n;
 function fly(now){
+  if(!air.width||!air.height)measure();
   ag.setTransform(1,0,0,1,0,0);ag.clearRect(0,0,air.width,air.height);air.dirty=false;
   const baseZ=lay?lay.cell:count?count.cell:5*dpr;
   for(let k=motes.length-1;k>=0;k--){
@@ -1074,7 +1075,7 @@ function tell(k,light=true){
   if(light&&x.f&&wall&&!sweep)show(x.f,2800,.78);
 }
 $("tale").onclick=()=>{stopWalk();tell(telling+1)};
-setInterval(()=>{if(s&&s.phase=="copying"&&!s.pause&&held==null&&!sweep&&!document.hidden&&!$("tale").matches(":hover,:focus")&&performance.now()-toldAt>13000)tell(telling+1)},1000);
+setInterval(()=>{if(s&&s.phase=="copying"&&!s.pause&&held==null&&!sweep&&!document.hidden&&!$("tale").matches(":hover,:focus")&&performance.now()-toldAt>13000)tell(telling+1,false)},1000);
 
 // ---- A loupe over the contact sheet.
 const loupe=$("loupe"),lens=loupe.querySelector("canvas"),lg=lens.getContext("2d");
@@ -1305,12 +1306,12 @@ addEventListener("keydown",e=>{if(e.key=="Escape")stopWalk()});
 addEventListener("beforeunload",e=>{if(ask)e.preventDefault()});
 addEventListener("pagehide",()=>navigator.sendBeacon(`/do/bye${query}`));
 digits();dress();screen(thisHour()*4|0);glow(thisHour()*4|0,true);measure();
-let feed=null,misses=0,lastMsg=performance.now(),reconnAt=0;
+let feed=null,misses=0,lastMsg=performance.now(),lastSse=0,reconnAt=0,polling=false;
 function apply(data){misses=0;closed=false;lastMsg=performance.now();s=data;draw()}
 function connect(){
   if(feed){try{feed.close()}catch{}}
   feed=new EventSource("/events"+query);
-  feed.onmessage=e=>{try{apply(JSON.parse(e.data))}catch{}};
+  feed.onmessage=e=>{lastSse=performance.now();try{apply(JSON.parse(e.data))}catch{}};
   feed.onerror=()=>{
     if(++misses>4||feed.readyState==2){
       fetch("/state"+query,{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(apply).catch(()=>{closed=true;ask=false;draw()});
@@ -1318,17 +1319,18 @@ function connect(){
   };
 }
 connect();
-// Fallback polling if SSE is buffered by a proxy/AV or silently stalls.
+// Smooth polling fallback if SSE is buffered by a proxy/AV or silently stalls.
 setInterval(()=>{
-  if(closed)return;
-  const quiet=performance.now()-lastMsg;
-  if(quiet>3800){
+  if(closed||polling)return;
+  const now=performance.now();
+  if(now-lastSse>2500){
+    polling=true;
     fetch("/state"+query,{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(d=>{
-      apply(d);
-      if(performance.now()-reconnAt>12000){reconnAt=performance.now();connect()}
-    }).catch(()=>{if(quiet>12000){closed=true;ask=false;draw()}});
+      polling=false;apply(d);
+      if(now-reconnAt>15000){reconnAt=now;connect()}
+    }).catch(()=>{polling=false;if(now-lastMsg>12000){closed=true;ask=false;draw()}});
   }
-},650);
+},450);
 draw();
 </script>
 </body>
