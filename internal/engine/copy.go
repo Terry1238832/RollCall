@@ -72,6 +72,12 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i, retry
 	if err != nil {
 		return err
 	}
+	inClosed := false
+	defer func() {
+		if !inClosed && !c.Broken() {
+			in.Close()
+		}
+	}()
 	part := target + ".part"
 	out, err := os.Create(part)
 	if err != nil {
@@ -116,6 +122,7 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i, retry
 		fly.lastAt.Store(time.Now().UnixMilli())
 		e.bytes.Add(int64(len(data)))
 	}
+	inClosed = true
 	if err := in.Close(); afc.IsConnError(err) {
 		return err
 	}
@@ -148,11 +155,14 @@ func (e *Engine) copyOne(ctx context.Context, c *afc.Conn, root string, i, retry
 	rel := it.rel
 	for n := 2; ; n++ {
 		target = filepath.Join(root, filepath.FromSlash(rel))
-		if _, err := os.Lstat(target); os.IsNotExist(err) {
-			if err := os.Rename(part, target); err != nil {
-				return localError{err}
+		if _, err := os.Lstat(target); err != nil {
+			if os.IsNotExist(err) {
+				if err := os.Rename(part, target); err != nil {
+					return localError{err}
+				}
+				break
 			}
-			break
+			return localError{err}
 		}
 		if there, err := hashFile(ctx, target, nil); err == nil && there == sum {
 			os.Remove(part) // already here from an earlier run

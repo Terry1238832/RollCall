@@ -568,3 +568,40 @@ func TestManifestSkipsStatWhenUpgradingWithoutScanCache(t *testing.T) {
 		t.Fatalf("expected scan cache to be saved: %v", err)
 	}
 }
+
+func TestCorruptScanCacheFallsBackSafely(t *testing.T) {
+	r := newRig(t)
+	many(r, 4)
+	e := r.start()
+	path := scanCachePath(e.Folder(), e.phone.UDID)
+	// Write corrupt garbage to .scan.gz; next start must cleanly rescan without panicking.
+	if err := os.WriteFile(path, []byte("not-gzip-data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e2 := r.start()
+	if s := e2.State(); s.Cached || s.Total != 4 {
+		t.Fatalf("expected clean fallback scan, got %+v", s)
+	}
+}
+
+func TestReEditedSidecarNotSkippedByManifestStatSkip(t *testing.T) {
+	r := newRig(t)
+	r.album("DCIM/100APPLE", "IMG_0001.HEIC", 200_000, day(1))
+	r.phone.Add("DCIM/100APPLE/IMG_0001.AAE", mock.File{Size: 600, Mod: day(1)})
+	r.phone.Add("PhotoData/Mutations/DCIM/100APPLE/IMG_0001/Adjustments/FullSizeRender.heic", mock.File{Size: 150_000, Mod: day(1)})
+	r.save()
+
+	e := r.start()
+	r.want(r.copied(e), 1, 1, 0, 0, 0, true)
+
+	// Re-edit the photo in place on the phone and drop .scan.gz to exercise manifest stat-skip.
+	r.phone.Add("DCIM/100APPLE/IMG_0001.AAE", mock.File{Size: 950, Mod: day(2)})
+	r.phone.Add("PhotoData/Mutations/DCIM/100APPLE/IMG_0001/Adjustments/FullSizeRender.heic", mock.File{Size: 185_000, Mod: day(2)})
+	os.Remove(scanCachePath(e.Folder(), e.phone.UDID))
+
+	e2 := r.start()
+	if s := e2.State(); s.Todo != 2 || s.Complete {
+		t.Fatalf("expected re-edited sidecar & render to be re-statted and queued, got %+v", s)
+	}
+	r.want(r.copied(e2), 1, 1, 0, 0, 0, true)
+}

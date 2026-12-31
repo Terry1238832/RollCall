@@ -97,7 +97,7 @@ func connDBStamp(c *afc.Conn) (dbStamp, error) {
 }
 
 func saveScanCache(root, udid string, p *plan) error {
-	if root == "" || udid == "" || p == nil {
+	if root == "" || udid == "" || p == nil || !p.known {
 		return nil
 	}
 	path := scanCachePath(root, udid)
@@ -119,11 +119,18 @@ func saveScanCache(root, udid string, p *plan) error {
 		Photos:  make([]cachedPhoto, len(p.photos)),
 	}
 	for i, it := range p.items {
+		var mod, made int64
+		if !it.mod.IsZero() {
+			mod = it.mod.UnixNano()
+		}
+		if !it.made.IsZero() {
+			made = it.made.UnixNano()
+		}
 		sc.Items[i] = cachedItem{
 			Phone: it.phone,
 			Size:  it.size,
-			Mod:   it.mod.UnixNano(),
-			Made:  it.made.UnixNano(),
+			Mod:   mod,
+			Made:  made,
 			Owner: it.owner,
 			Base:  it.base,
 		}
@@ -185,7 +192,7 @@ func loadScanCache(root, udid string) (*plan, time.Time, bool) {
 	}
 	defer gz.Close()
 	var sc scanCache
-	if err := json.NewDecoder(gz).Decode(&sc); err != nil || sc.Version != scanCacheVersion {
+	if err := json.NewDecoder(gz).Decode(&sc); err != nil || sc.Version != scanCacheVersion || !sc.Known {
 		return nil, time.Time{}, false
 	}
 	p := &plan{
@@ -197,17 +204,32 @@ func loadScanCache(root, udid string) (*plan, time.Time, bool) {
 		photos: make([]photo, len(sc.Photos)),
 	}
 	for i, ci := range sc.Items {
+		if ci.Phone == "" || ci.Base == "" || ci.Owner < -1 || ci.Owner >= len(sc.Photos) {
+			return nil, time.Time{}, false
+		}
+		var mod, made time.Time
+		if ci.Mod != 0 {
+			mod = time.Unix(0, ci.Mod)
+		}
+		if ci.Made != 0 {
+			made = time.Unix(0, ci.Made)
+		}
 		p.items[i] = item{
 			phone: ci.Phone,
 			size:  ci.Size,
-			mod:   time.Unix(0, ci.Mod),
-			made:  time.Unix(0, ci.Made),
+			mod:   mod,
+			made:  made,
 			owner: ci.Owner,
 			base:  ci.Base,
 			state: waiting,
 		}
 	}
 	for i, cp := range sc.Photos {
+		for _, fi := range cp.Files {
+			if fi < 0 || fi >= len(sc.Items) {
+				return nil, time.Time{}, false
+			}
+		}
 		var taken time.Time
 		if cp.Taken != 0 {
 			taken = time.Unix(0, cp.Taken)

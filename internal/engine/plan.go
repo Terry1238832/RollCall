@@ -141,9 +141,14 @@ func fetch(c *afc.Conn, from, to string, onBytes func(int64)) error {
 	if err != nil {
 		return err
 	}
+	inClosed := false
+	defer func() {
+		if !inClosed && !c.Broken() {
+			in.Close()
+		}
+	}()
 	out, err := os.Create(to)
 	if err != nil {
-		in.Close()
 		return err
 	}
 	defer out.Close()
@@ -158,6 +163,7 @@ func fetch(c *afc.Conn, from, to string, onBytes func(int64)) error {
 			}
 			continue
 		}
+		inClosed = true
 		if closeErr := in.Close(); afc.IsConnError(closeErr) {
 			return closeErr
 		}
@@ -368,16 +374,21 @@ func scan(ph *phone.Phone, knownManifest *manifest, progress func(scanProgress))
 	var toStat []int
 	done := 0
 	for i := range found {
-		if knownManifest != nil {
-			if r, ok := knownManifest.records[found[i].phone]; ok && r.Size >= 0 {
-				want, listed := origSize[strings.ToUpper(found[i].phone)]
-				if !listed || r.Size >= want {
-					keep[i] = true
-					found[i].size = r.Size
-					found[i].mod = time.Unix(0, r.Mod)
-					found[i].made = found[i].mod
-					done++
-					continue
+		if knownManifest != nil && p.known {
+			upper := strings.ToUpper(found[i].phone)
+			// Never skip Stat for edit sidecars/renders because re-edits overwrite them in place.
+			editable := strings.HasPrefix(upper, "PHOTODATA/MUTATIONS/") || strings.ToUpper(path.Ext(upper)) == ".AAE"
+			if !editable {
+				if r, ok := knownManifest.records[found[i].phone]; ok && r.Size >= 0 && r.Mod > 0 {
+					want, listed := origSize[upper]
+					if (!listed || (want > 0 && r.Size >= want)) && (listed || strings.HasPrefix(upper, "DCIM/") || strings.HasPrefix(upper, "PHOTODATA/CPLASSETS/")) {
+						keep[i] = true
+						found[i].size = r.Size
+						found[i].mod = time.Unix(0, r.Mod)
+						found[i].made = found[i].mod
+						done++
+						continue
+					}
 				}
 			}
 		}

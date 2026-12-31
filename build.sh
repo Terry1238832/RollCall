@@ -6,4 +6,4 @@ cd "$(dirname "$0")"
 if command -v x86_64-w64-mingw32-windres >/dev/null; then
   (cd assets && x86_64-w64-mingw32-windres --preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED -i rollcall.rc -O coff -o ../rsrc_windows_amd64.syso)
 fi
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=0.2.2" -o dist/RollCall.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=0.2.3" -o dist/RollCall.exe .
